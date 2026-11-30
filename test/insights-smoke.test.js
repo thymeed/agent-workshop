@@ -948,9 +948,16 @@ async function smokeLiveRowPricing(browser) {
         window.WorkshopBillMath = {
           RATES: { opus: { in: 100, out: 200 }, haiku: { in: 10, out: 20 } },
           normalizeModel: (m) => (m === "haiku" ? "haiku" : "opus"),
-          modelCost: function (m, i, o) {
+          /* the bill-math surface Insights reads: the parts of a row, a bucket, its cost */
+          usageParts: (u) => ({ in: u.in || 0, out: u.out || 0, cacheRead: 0, cacheWrite: 0 }),
+          emptyBucket: () => ({ in: 0, out: 0, cacheRead: 0, cacheWrite: 0 }),
+          addParts: (b, p) => {
+            b.in += p.in || 0;
+            b.out += p.out || 0;
+          },
+          bucketCost: function (m, b) {
             const r = this.RATES[m];
-            return (i / 1e6) * r.in + (o / 1e6) * r.out;
+            return (b.in / 1e6) * r.in + (b.out / 1e6) * r.out;
           }
         };
         const rows = [
@@ -961,7 +968,7 @@ async function smokeLiveRowPricing(browser) {
         rows.forEach((u) => window.__insightsHandle.addLiveRow({ type: "turn", iso, usage: u }));
         /* What the Bill shows for the same rows: the same stub, summed per model. */
         const bm = window.WorkshopBillMath;
-        return rows.reduce((s, u) => s + bm.modelCost(bm.normalizeModel(u.model), u.in, u.out), 0);
+        return rows.reduce((s, u) => s + bm.bucketCost(bm.normalizeModel(u.model), u), 0);
       });
       await waitStatus(a.page, 2);
       const v = await forecastView(a.page);
@@ -988,7 +995,8 @@ async function smokeLiveRowPricing(browser) {
       const v1 = await forecastView(b.page);
       if (v1.models.join() !== "haiku")
         errors.push("blank model, explorer role: model rows " + JSON.stringify(v1.models));
-      if (v1.spend !== "$0.10") errors.push("blank model, explorer role: priced " + v1.spend);
+      /* a 1M-token Haiku prompt is over 100,000: the long-tier input rate, $0.50 per 1M */
+      if (v1.spend !== "$0.50") errors.push("blank model, explorer role: priced " + v1.spend);
 
       await b.page.evaluate(() =>
         window.__insightsHandle.addLiveRow({

@@ -14,7 +14,7 @@ One bullet per file: path, then its role. Moved out of CLAUDE.md so it is read o
 - `dashboard/claude-replay-guard.js`: The Live state a Claude Code replay is about to cover, kept as a snapshot, plus the Live rows that arrive meanwhile (cap 20000; past it the queue is dropped and `end()` asks for a rebuild instead). `end()` is the only way a replay stops owning the stage: restore, then apply the queued rows in order, or `discard` for a stage that is about to be rebuilt. `end()` first calls the optional `release` dep, which unfreezes today's counters (`AgentCards.setReplaying`). No DOM and no app state; unit tested in `test/unit/claude-replay-guard.test.js`
 - `dashboard/replay-stage.js`: Replay transport → workshop stage (crates/characters)
 - `dashboard/cards.js`: Station cards, pixel-cast `faceMarkup` / `blockAgentSvgInner`, daily stats, privacy meter, ship celebration
-- `dashboard/bill-math.js`: Pure bill/usage math (rates, formatting, model normalization, summary CSV); no DOM, unit tested in `test/unit/bill-math.test.js`
+- `dashboard/bill-math.js`: Pure bill/usage math (rates with cache and Haiku long-tier rates, the one cost function `bucketCost` used by the Bill and Insights, formatting, model normalization, summary CSV); no DOM, unit tested in `test/unit/bill-math.test.js`
 - `dashboard/bill.js`: Session Bill state + DOM; owns the demo daily baseline, unit tested in `test/unit/bill.test.js`
 - `dashboard/demo-playbook.js`: Scripted demo beats; step bodies lifted verbatim, unit tested in `test/unit/demo-playbook.test.js`
 - `dashboard/activity.js`: Activity drawer + Session Log + empty states; owns rows/log clock/role filter, unit tested in `test/unit/activity.test.js`

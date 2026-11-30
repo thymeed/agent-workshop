@@ -12,8 +12,9 @@
   /* Spend limit, model order and the fallback price table */
   var CONFIG = {
     /**
-     * USD per 1M tokens. The fallback: costFor reads the Bill's rate table (dashboard/bill-math.js
-     * RATES) for opus, fable, sonnet and haiku whenever bill-math is loaded; these rows price the
+     * USD per 1M tokens. The fallback: priceBucket prices through the Bill's one cost function
+     * (dashboard/bill-math.js bucketCost) for opus, fable, sonnet and haiku whenever bill-math is
+     * loaded; these rows price the
      * same models without it (test/unit/insights-prices.test.js pins them equal) and the `auto`
      * model, which the Bill has no rate for.
      */
@@ -325,15 +326,63 @@
     return "opus";
   }
 
-  function costFor(model, inn, out) {
-    /* The Bill's own cost function when it is loaded: one formula for the Bill and Insights. */
+  /**
+   * Cost of a token bucket ({ in, out, cacheRead, cacheWrite, long }) at a model. The Bill's own
+   * cost function (bill-math.js bucketCost) whenever it is loaded and knows the model: one formula
+   * for the Bill and Insights, cache rates and the Haiku long tier included. Otherwise (no
+   * bill-math, or Auto, which has no cache rates) the fallback table prices all input at the
+   * input rate.
+   */
+  function priceBucket(model, bucket) {
     var bm = global.WorkshopBillMath;
     var key = normalizeModel(model);
-    if (bm && bm.RATES && bm.RATES[key]) {
-      return bm.modelCost(key, Math.max(0, inn || 0), Math.max(0, out || 0));
-    }
-    var rates = CONFIG.prices[normalizeModel(model)] || CONFIG.prices.opus;
-    return (Math.max(0, inn || 0) / 1e6) * rates.in + (Math.max(0, out || 0) / 1e6) * rates.out;
+    if (bm && bm.RATES && bm.RATES[key]) return bm.bucketCost(key, bucket);
+    var rates = CONFIG.prices[key] || CONFIG.prices.opus;
+    var b = bucket || {};
+    return (inputOf(b) / 1e6) * rates.in + (tokenPart(b.out) / 1e6) * rates.out;
+  }
+
+  function tokenPart(v) {
+    return typeof v === "number" && isFinite(v) && v > 0 ? v : 0;
+  }
+
+  function costFor(model, inn, out) {
+    return priceBucket(model, { in: Math.max(0, inn || 0), out: Math.max(0, out || 0) });
+  }
+
+  function emptyTokens() {
+    var bm = global.WorkshopBillMath;
+    return bm ? bm.emptyBucket() : { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 };
+  }
+
+  /** Add a row's usage parts or another bucket into a bucket (bill-math addParts when loaded). */
+  function addTokens(into, from) {
+    var bm = global.WorkshopBillMath;
+    if (bm) return bm.addParts(into, from);
+    ["in", "out", "cacheRead", "cacheWrite"].forEach(function (part) {
+      into[part] = tokenPart(into[part]) + tokenPart(from && from[part]);
+    });
+  }
+
+  /** Total input of a bucket: uncached + cache read + cache write. */
+  function inputOf(bucket) {
+    var b = bucket || {};
+    return tokenPart(b.in) + tokenPart(b.cacheRead) + tokenPart(b.cacheWrite);
+  }
+
+  /**
+   * The bucket an agent, event or total is priced from: its tokens bucket (live Claude Code:
+   * cache parts and long share) or, without one (Demo, Cursor), its input/output counts.
+   */
+  function tokensOf(x) {
+    if (x && x.tokens && typeof x.tokens === "object") return x.tokens;
+    var counts = {
+      in: Math.max(0, (x && x.inputTokens) || 0),
+      out: Math.max(0, (x && x.outputTokens) || 0)
+    };
+    /* One event is one row: like the Bill, its own size decides the Haiku long tier. */
+    var bm = global.WorkshopBillMath;
+    return bm ? bm.usageParts(counts) : counts;
   }
 
   /**
@@ -413,18 +462,23 @@
 
   function usageByModel(events) {
     var usage = {};
+    var tokens = {};
     Object.keys(CONFIG.prices).forEach(function (k) {
       usage[k] = { in: 0, out: 0, cost: 0 };
+      tokens[k] = emptyTokens();
     });
     (events || []).forEach(function (ev) {
       if (ev.type !== "turn") return;
       var m = normalizeModel(ev.model);
       if (!usage[m]) usage[m] = { in: 0, out: 0, cost: 0 };
+      if (!tokens[m]) tokens[m] = emptyTokens();
+      /* in is the input figure (cache included when the event carries a tokens bucket) */
       usage[m].in += ev.inputTokens || 0;
       usage[m].out += ev.outputTokens || 0;
+      addTokens(tokens[m], tokensOf(ev));
     });
     Object.keys(usage).forEach(function (m) {
-      usage[m].cost = costFor(m, usage[m].in, usage[m].out);
+      usage[m].cost = priceBucket(m, tokens[m]);
     });
     return usage;
   }
@@ -477,6 +531,8 @@
           files: [],
           inputTokens: 0,
           outputTokens: 0,
+          /* priced per turn, so each turn keeps its own Haiku tier */
+          tokens: emptyTokens(),
           types: {},
           done: false,
           error: false
@@ -490,6 +546,7 @@
       if (ev.type === "turn") {
         a.inputTokens += ev.inputTokens || 0;
         a.outputTokens += ev.outputTokens || 0;
+        addTokens(a.tokens, tokensOf(ev));
       }
       if (ev.type === "done") a.done = true;
       if (ev.type === "error") a.error = true;
@@ -520,7 +577,7 @@
     var out = [];
     agents.forEach(function (a) {
       var model = a.model;
-      var cost = costFor(model, a.inputTokens, a.outputTokens);
+      var cost = priceBucket(model, tokensOf(a));
       var files = fileCountOf(a);
       var readHeavy = files >= 1 && a.outputTokens < a.inputTokens * 0.15;
       var lightEdit =
@@ -562,7 +619,7 @@
       }
 
       if (suggestion && suggestion !== model) {
-        var altCost = costFor(suggestion, a.inputTokens, a.outputTokens);
+        var altCost = priceBucket(suggestion, tokensOf(a));
         var item = {
           agentId: a.agentId,
           name: a.name,
@@ -594,14 +651,16 @@
   var BILL_ORDER = ["opus", "fable", "sonnet", "haiku", "auto"];
 
   /**
-   * Cost of per-model token totals ({ model: { in, out } }), summed bucket by bucket in the
-   * Bill's order, so it equals the Bill's sessionCostTotal of the same totals exactly.
+   * Cost of per-model token totals ({ model: { in, out } } or { model: { tokens } }), summed
+   * bucket by bucket in the Bill's order, so it equals the Bill's sessionCostTotal of the same
+   * totals exactly.
    */
   function bucketsCost(buckets) {
     var b = buckets || {};
     return BILL_ORDER.reduce(function (sum, key) {
       var t = b[key];
-      return t ? sum + costFor(key, Number(t.in) || 0, Number(t.out) || 0) : sum;
+      if (!t) return sum;
+      return sum + priceBucket(key, t.tokens && typeof t.tokens === "object" ? t.tokens : t);
     }, 0);
   }
 
@@ -638,15 +697,13 @@
         var buckets = {};
         agents.forEach(function (a) {
           var m = normalizeModel(mapper(a));
-          var t = buckets[m] || (buckets[m] = { in: 0, out: 0 });
-          t.in += a.inputTokens || 0;
-          t.out += a.outputTokens || 0;
+          var t = buckets[m] || (buckets[m] = { tokens: emptyTokens() });
+          addTokens(t.tokens, tokensOf(a));
         });
         return bucketsCost(buckets);
       }
       return agents.reduce(function (sum, a) {
-        var m = mapper(a);
-        return sum + costFor(m, a.inputTokens, a.outputTokens);
+        return sum + priceBucket(mapper(a), tokensOf(a));
       }, 0);
     }
     var list = [{ id: "actual", label: "As run", cost: actual }];
@@ -725,9 +782,10 @@
 
   /**
    * Claude Code Live pricing ledger. add(row) takes one path-free wire row: a row with usage
-   * and in+out > 0 adds its tokens to (source, Bill bucket), the bucket the Bill's own
-   * normalizeModel call picks. Rows without usage (child spawn, done, error, text) add no
-   * tokens; cache tokens and a done row's subagentTokens are never priced. The source is the
+   * tokens (in, out, cache read or cache write) adds them to (source, Bill bucket), the bucket
+   * the Bill's own normalizeModel call picks, split the way the Bill splits them (bill-math
+   * usageParts: cache parts and the Haiku long tier). Rows without usage (child spawn, done,
+   * error, text) add no tokens; a done row's subagentTokens is never priced. The source is the
    * wire's allowlist (anything else is the parent). Memory holds totals per (source, bucket)
    * and a capped per-source path set used only for a count; agents() carries no paths and no
    * raw model strings.
@@ -756,9 +814,19 @@
       var act = row.activity && typeof row.activity === "object" ? row.activity : null;
       var path = act && typeof act.path === "string" ? act.path : "";
       var u = row.usage && typeof row.usage === "object" ? row.usage : null;
-      var inn = u ? Math.max(0, Number(u.in) || 0) : 0;
-      var out = u ? Math.max(0, Number(u.out) || 0) : 0;
-      var billable = inn + out > 0;
+      var bm = global.WorkshopBillMath;
+      var parts = null;
+      if (u) {
+        parts = bm
+          ? bm.usageParts(u)
+          : {
+              in: Math.max(0, Number(u.in) || 0),
+              out: Math.max(0, Number(u.out) || 0),
+              cacheRead: tokenPart(u.cacheRead),
+              cacheWrite: tokenPart(u.cacheWrite)
+            };
+      }
+      var billable = !!parts && parts.in + parts.out + parts.cacheRead + parts.cacheWrite > 0;
       if (!billable && !path && sources[source] === undefined) return;
       var rec = sourceRec(source);
       if (source !== "session" && !rec.role && rowRole) rec.role = rowRole;
@@ -767,13 +835,11 @@
         rec.fileCount += 1;
       }
       if (!billable) return;
-      var bm = global.WorkshopBillMath;
       var role = String(u.role || row.role || "").toLowerCase();
       var model = bm ? bm.normalizeModel(u.model, role) : normalizeModel(u.model);
       var t = rec.buckets[model];
-      if (!t) t = rec.buckets[model] = { in: 0, out: 0, rows: 0 };
-      t.in += inn;
-      t.out += out;
+      if (!t) t = rec.buckets[model] = { tokens: emptyTokens(), rows: 0 };
+      addTokens(t.tokens, parts);
       t.rows += 1;
     }
 
@@ -811,9 +877,10 @@
             name: keys.length > 1 ? base + " · " + capitalize(k) : base,
             role: role,
             model: k,
-            inputTokens: t.in,
-            outputTokens: t.out,
-            cost: costFor(k, t.in, t.out),
+            inputTokens: inputOf(t.tokens),
+            outputTokens: t.tokens.out,
+            tokens: JSON.parse(JSON.stringify(t.tokens)),
+            cost: priceBucket(k, t.tokens),
             fileCount: rec.fileCount,
             types: { turn: t.rows },
             done: false,
@@ -825,20 +892,22 @@
     }
 
     function byModel() {
+      /* in = the input figure (uncached + cache); tokens = the parts the cost is priced from. */
       var out = {};
       ["opus", "fable", "sonnet", "haiku"].forEach(function (k) {
-        out[k] = { in: 0, out: 0, cost: 0 };
+        out[k] = { in: 0, out: 0, cost: 0, tokens: emptyTokens() };
       });
       order.forEach(function (source) {
         var rec = sources[source];
         Object.keys(rec.buckets).forEach(function (k) {
-          var o = out[k] || (out[k] = { in: 0, out: 0, cost: 0 });
-          o.in += rec.buckets[k].in;
-          o.out += rec.buckets[k].out;
+          var o = out[k] || (out[k] = { in: 0, out: 0, cost: 0, tokens: emptyTokens() });
+          addTokens(o.tokens, rec.buckets[k].tokens);
         });
       });
       Object.keys(out).forEach(function (k) {
-        out[k].cost = costFor(k, out[k].in, out[k].out);
+        out[k].in = inputOf(out[k].tokens);
+        out[k].out = out[k].tokens.out;
+        out[k].cost = priceBucket(k, out[k].tokens);
       });
       return out;
     }
@@ -1824,6 +1893,7 @@
           type: "turn",
           inputTokens: totals[m].in,
           outputTokens: totals[m].out,
+          tokens: totals[m].tokens,
           files: []
         };
       });

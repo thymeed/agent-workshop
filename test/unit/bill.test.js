@@ -15,7 +15,15 @@ const assert = require("node:assert/strict");
 const ROOT = path.resolve(__dirname, "..", "..", "dashboard");
 
 function makeEl() {
-  return { textContent: "", style: {}, className: "", id: "" };
+  const attrs = {};
+  return {
+    textContent: "",
+    style: {},
+    className: "",
+    id: "",
+    attrs,
+    setAttribute: (k, v) => (attrs[k] = String(v))
+  };
 }
 
 function load(overrides) {
@@ -316,4 +324,181 @@ test("restore puts the demo baseline back with the table", () => {
   t.mod.restore(snap);
   t.mod.syncDailyStats();
   assert.deepEqual(added, [300], "no extra delta: the baseline came back with the table");
+});
+
+/* ---- Prompt-cache billing (issue #51) ---- */
+
+test("(a) Bill IN for an Opus row is uncached + cache read + cache write; $ uses cache rates", () => {
+  const t = load();
+  t.mod.addUsage({
+    model: "opus",
+    role: "parent",
+    in: 48,
+    cacheRead: 116000,
+    cacheWrite: 3000,
+    out: 17000
+  });
+  assert.equal(t.state.usage.opus.in, 48);
+  assert.equal(t.state.usage.opus.cacheRead, 116000);
+  assert.equal(t.state.usage.opus.cacheWrite, 3000);
+  assert.equal(t.billEls.opusIn.textContent, "119K", "48 + 116000 + 3000 = 119048");
+  assert.equal(t.billEls.opusOut.textContent, "17K");
+  /* 0.000192 + 0.0232 + 0.015 + 0.34 = 0.378392 */
+  assert.equal(t.billEls.opusCost.textContent, "$0.38");
+  assert.ok(Math.abs(t.billMath.sessionCostTotal(t.state.usage) - 0.378392) < 1e-12);
+  /* the row's tip lists the three parts */
+  assert.equal(t.billEls.opusIn.attrs["data-tip"], "Opus input");
+  assert.equal(
+    t.billEls.opusIn.attrs["data-tip-detail"],
+    "uncached 48 · cache read 116K · cache write 3K"
+  );
+});
+
+test("(b) Bill prices a Sonnet row with cache at the Sonnet cache rates", () => {
+  const t = load();
+  t.mod.addUsage({ role: "worker", in: 88, cacheRead: 60000, cacheWrite: 2000, out: 47000 });
+  assert.equal(t.billEls.sonnetIn.textContent, "62K");
+  /* 0.000176 + 0.006 + 0.005 + 0.47 = 0.481176 */
+  assert.equal(t.billEls.sonnetCost.textContent, "$0.48");
+  assert.ok(Math.abs(t.billMath.sessionCostTotal(t.state.usage) - 0.481176) < 1e-12);
+});
+
+test("(c) a no-cache Bill row costs what it did before", () => {
+  const t = load();
+  t.mod.addUsage({ model: "opus", role: "parent", in: 1000, out: 500 });
+  assert.equal(
+    t.billMath.sessionCostTotal(t.state.usage),
+    (1000 / 1000000) * 4 + (500 / 1000000) * 20
+  );
+  assert.equal(
+    t.billEls.opusIn.attrs["data-tip-detail"],
+    "uncached 1K · cache read 0 · cache write 0"
+  );
+});
+
+test("a row with only cache tokens is not dropped as empty", () => {
+  const t = load();
+  t.mod.addUsage({ model: "opus", role: "parent", in: 0, out: 0, cacheRead: 5000 });
+  assert.equal(t.state.usage.opus.cacheRead, 5000);
+  assert.deepEqual(t.seen.sparks, ["opus"]);
+});
+
+test("(e) Bill: later output-only rows of a long Haiku request bill at the long rate", () => {
+  const t = load();
+  t.mod.addUsage({
+    model: "haiku",
+    role: "explorer",
+    in: 10,
+    cacheRead: 95000,
+    cacheWrite: 5000,
+    out: 5,
+    promptTokens: 100010
+  });
+  t.mod.addUsage({ model: "haiku", role: "explorer", out: 195, promptTokens: 100010 });
+  t.mod.addUsage({ model: "haiku", role: "explorer", out: 700, promptTokens: 100010 });
+  /* (10*$0.50 + 95000*$0.05 + 5000*$0.625 + 900*$2.50) / 1M = 0.01013 */
+  assert.ok(Math.abs(t.billMath.sessionCostTotal(t.state.usage) - 0.01013) < 1e-12);
+  /* the explorer sub-row shows the same cost, and is not billed on top */
+  assert.equal(t.billEls.explorerCost.textContent, t.billEls.haikuCost.textContent);
+  assert.equal(t.billEls.sessionTotal.textContent, t.billEls.haikuCost.textContent);
+});
+
+test("(g) HUD Haiku tokens and the daily counters include cache tokens", () => {
+  const t = load();
+  const live = [];
+  t.seen.mode = "live";
+  t.seen.cards = { addTokens: (n, role) => live.push([n, role]), syncLiveSubs: () => {} };
+  t.mod.addUsage({
+    model: "haiku",
+    role: "explorer",
+    in: 1,
+    cacheRead: 2000,
+    cacheWrite: 300,
+    out: 4
+  });
+  assert.deepEqual(live, [[2305, "explorer"]], "live daily tokens = in + cache + out");
+  assert.equal(t.deps.hud.tokens.textContent, "2K", "hud = haiku in + cache + out (2305)");
+
+  const d = load();
+  const demo = [];
+  d.seen.cards = { addTokens: (n) => demo.push(n), syncLiveSubs: () => {} };
+  d.mod.addUsage({ role: "worker", in: 10, cacheRead: 1000, cacheWrite: 90, out: 5 });
+  assert.deepEqual(demo, [1105], "demo daily delta = in + cache + out");
+});
+
+test("no double counting: explorer tokens land in Haiku once and never in the total twice", () => {
+  const t = load();
+  t.mod.addUsage({
+    model: "haiku",
+    role: "explorer",
+    in: 10,
+    cacheRead: 5000,
+    cacheWrite: 7,
+    out: 3
+  });
+  t.mod.addUsage({ model: "haiku", role: "researcher", in: 20, cacheRead: 6000, out: 4 });
+  const u = t.state.usage;
+  assert.equal(u.haiku.cacheRead, 11000, "Haiku holds both sub-rows once");
+  assert.equal(u.explorer.cacheRead, 5000);
+  assert.equal(u.researcher.cacheRead, 6000);
+  assert.equal(t.billMath.usageGrandTotal(u), 5020 + 6024);
+  assert.equal(t.billMath.sessionCostTotal(u), t.billMath.bucketCost("haiku", u.haiku));
+});
+
+test("setUsageSnapshot and restore keep cache parts; an old snapshot without them still loads", () => {
+  const t = load();
+  t.mod.setUsageSnapshot({
+    opus: { in: 1, out: 2, cacheRead: 30, cacheWrite: 40 },
+    explorer: { in: 5, out: 0, cacheRead: 100, cacheWrite: 0 },
+    haiku: { in: 1, out: 0, cacheRead: 1, cacheWrite: 1 }
+  });
+  assert.equal(t.state.usage.opus.cacheRead, 30);
+  assert.equal(t.state.usage.opus.cacheWrite, 40);
+  assert.equal(t.state.usage.haiku.cacheRead, 100, "Haiku max rule per part");
+  const snap = t.mod.snapshot();
+  t.mod.resetUsage();
+  t.mod.restore(snap);
+  assert.equal(t.state.usage.opus.cacheRead, 30);
+  /* a snapshot from before cache billing: in/out only */
+  t.mod.restore({ usage: { opus: { in: 10, out: 0 } }, demoTotal: 0 });
+  t.mod.addUsage({ model: "opus", role: "parent", in: 1, cacheRead: 2, cacheWrite: 3 });
+  assert.equal(t.state.usage.opus.cacheRead, 2, "missing fields read as 0, never NaN");
+  assert.equal(t.billEls.opusIn.textContent, "16");
+});
+
+test("untrusted usage rows: junk cache fields add 0 and never make the Bill NaN", () => {
+  const t = load();
+  for (const junk of [NaN, -5, "7", undefined, Infinity, {}]) {
+    t.mod.addUsage({
+      model: "opus",
+      role: "parent",
+      in: 1,
+      out: 1,
+      cacheRead: junk,
+      cacheWrite: junk,
+      promptTokens: junk
+    });
+  }
+  assert.equal(t.state.usage.opus.cacheRead, 0);
+  assert.equal(t.state.usage.opus.cacheWrite, 0);
+  assert.equal(t.billEls.sessionTotal.textContent, "$0.000");
+  assert.ok(Number.isFinite(t.billMath.sessionCostTotal(t.state.usage)));
+});
+
+test("setUsageSnapshot: the Haiku row takes an explorer's long share", () => {
+  const t = load();
+  t.mod.setUsageSnapshot({
+    explorer: {
+      in: 150000,
+      out: 1000,
+      cacheRead: 0,
+      cacheWrite: 0,
+      long: { in: 150000, out: 1000, cacheRead: 0, cacheWrite: 0 }
+    }
+  });
+  assert.equal(t.state.usage.haiku.long.in, 150000, "long share copied to Haiku");
+  assert.equal(t.state.usage.haiku.long.out, 1000);
+  /* priced at the long rates: 150000 x 0.50 + 1000 x 2.50 per 1M = 0.0775 */
+  const cost = t.billMath.sessionCostTotal(t.state.usage);
+  assert.ok(Math.abs(cost - 0.0775) < 1e-12, String(cost));
 });

@@ -1213,7 +1213,10 @@
           model: ev.usage.model,
           role: ev.usage.role || role,
           in: ev.usage.in,
-          out: ev.usage.out
+          out: ev.usage.out,
+          cacheRead: ev.usage.cacheRead,
+          cacheWrite: ev.usage.cacheWrite,
+          promptTokens: ev.usage.promptTokens
         },
         usageOpts
       );

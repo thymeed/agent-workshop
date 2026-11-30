@@ -6,24 +6,129 @@
 (function () {
   "use strict";
 
+  /*
+   * USD per 1M tokens, from https://platform.claude.com/docs/en/about-claude/pricing (read
+   * 2026-11-30). `in` is uncached input, `cacheWrite` the 5-minute cache write rate (the parser
+   * keeps only the write total, so 1-hour writes are under-priced), `cacheRead` a cache hit.
+   * Explicit numbers on purpose: the cache-read share of the input rate differs per model.
+   */
   var RATES = {
-    opus: { in: 4.0, out: 20.0 },
-    fable: { in: 8.0, out: 40.0 },
-    sonnet: { in: 2.0, out: 10.0 },
-    haiku: { in: 0.1, out: 0.5 }
+    opus: { in: 4.0, cacheWrite: 5.0, cacheRead: 0.2, out: 20.0 },
+    fable: { in: 8.0, cacheWrite: 10.0, cacheRead: 0.2, out: 40.0 },
+    sonnet: { in: 2.0, cacheWrite: 2.5, cacheRead: 0.1, out: 10.0 },
+    haiku: { in: 0.1, cacheWrite: 0.125, cacheRead: 0.01, out: 0.5 }
   };
 
+  /** Long-tier rates (same page) for a request whose prompt is over LONG_PROMPT_TOKENS. Haiku only. */
+  var LONG_RATES = {
+    haiku: { in: 0.5, cacheWrite: 0.625, cacheRead: 0.05, out: 2.5 }
+  };
+  var LONG_PROMPT_TOKENS = 100000;
+
+  /** Token parts of a bucket, in the order they are priced. Each token is in exactly one. */
+  var PARTS = ["in", "cacheRead", "cacheWrite", "out"];
+
   var MODEL_KEYS = ["opus", "fable", "sonnet", "haiku", "explorer", "researcher"];
+
+  /** In/out as before: a number or numeric string, finite and above 0; anything else is 0. */
+  function count(v) {
+    var n = Number(v);
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+
+  /** Cache parts and promptTokens: only a finite number above 0 counts (a string is 0). */
+  function strictCount(v) {
+    return typeof v === "number" && isFinite(v) && v > 0 ? v : 0;
+  }
+
+  function partOf(obj, part) {
+    if (!obj || typeof obj !== "object") return 0;
+    return part === "in" || part === "out" ? count(obj[part]) : strictCount(obj[part]);
+  }
+
+  function emptyParts() {
+    return { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 };
+  }
+
+  /**
+   * A usage bucket: the four token parts, plus `long`, the share of them that came from
+   * long-prompt rows. The split does not depend on the model, so a bucket can be re-priced at
+   * another model (What-if) and keep its tier.
+   */
+  function emptyBucket() {
+    var b = emptyParts();
+    b.long = emptyParts();
+    return b;
+  }
 
   function emptyUsage() {
     var out = {};
     MODEL_KEYS.forEach(function (key) {
-      out[key] = { in: 0, out: 0 };
+      out[key] = emptyBucket();
     });
     return out;
   }
 
-  /** Total input+output tokens. Explorer/researcher are Haiku sublines, not extra rows. */
+  /**
+   * One usage row as clean parts. `long` is true when the row's request prompt is over
+   * LONG_PROMPT_TOKENS: the row's promptTokens (the whole request's prompt, carried by every
+   * row of it), or without one (Demo, Cursor, older rows) its own in + cacheRead + cacheWrite.
+   */
+  function usageParts(row) {
+    var p = {
+      in: partOf(row, "in"),
+      out: partOf(row, "out"),
+      cacheRead: partOf(row, "cacheRead"),
+      cacheWrite: partOf(row, "cacheWrite")
+    };
+    /* The request's size, never smaller than this row's own prompt parts (a forged or
+       short promptTokens can't pull a long row down to the standard tier). */
+    var prompt = Math.max(strictCount(row && row.promptTokens), p.in + p.cacheRead + p.cacheWrite);
+    p.long = prompt > LONG_PROMPT_TOKENS;
+    return p;
+  }
+
+  /**
+   * Add usageParts() of a row, or another bucket with its long share, into a bucket. Missing
+   * fields read as 0, so a bucket from an older snapshot (in/out only) takes new parts.
+   */
+  function addParts(bucket, parts) {
+    if (!bucket || !parts) return;
+    var into = bucket.long && typeof bucket.long === "object" ? bucket.long : null;
+    if (!into) into = bucket.long = emptyParts();
+    var fromLong = parts.long && typeof parts.long === "object" ? parts.long : null;
+    PARTS.forEach(function (part) {
+      var n = partOf(parts, part);
+      var l = fromLong ? Math.min(n, partOf(fromLong, part)) : parts.long === true ? n : 0;
+      bucket[part] = partOf(bucket, part) + n;
+      into[part] = partOf(into, part) + l;
+    });
+  }
+
+  /** Total input of a bucket: uncached + cache read + cache write. */
+  function bucketInput(bucket) {
+    return partOf(bucket, "in") + partOf(bucket, "cacheRead") + partOf(bucket, "cacheWrite");
+  }
+
+  /**
+   * The one cost formula: the Bill, the session summary and Insights all call it. Each part is
+   * priced once: its long share at the model's long rate (Haiku only), the rest at the
+   * standard rate. A model without a rate bills as Opus.
+   */
+  function bucketCost(modelKey, bucket) {
+    var std = RATES[modelKey] || RATES.opus;
+    var longRates = LONG_RATES[modelKey] || std;
+    var long = bucket && bucket.long && typeof bucket.long === "object" ? bucket.long : null;
+    var cost = 0;
+    PARTS.forEach(function (part) {
+      var total = partOf(bucket, part);
+      var l = long ? Math.min(total, partOf(long, part)) : 0;
+      cost += ((total - l) / 1000000) * std[part] + (l / 1000000) * longRates[part];
+    });
+    return cost;
+  }
+
+  /** Total input (cache included) + output tokens. Explorer/researcher are Haiku sublines. */
   function usageGrandTotal(usage) {
     var t = 0;
     if (!usage) return 0;
@@ -31,7 +136,7 @@
       if (key === "explorer" || key === "researcher") return;
       var bucket = usage[key];
       if (!bucket) return;
-      t += (Number(bucket.in) || 0) + (Number(bucket.out) || 0);
+      t += bucketInput(bucket) + partOf(bucket, "out");
     });
     return t;
   }
@@ -63,11 +168,6 @@
     return "opus";
   }
 
-  function modelCost(model, inn, out) {
-    var rates = RATES[model] || RATES.opus;
-    return (inn / 1000000) * rates.in + (out / 1000000) * rates.out;
-  }
-
   /** The rate bucket a display row bills against (explorer/researcher share Haiku). */
   function rateKeyFor(modelKey) {
     return modelKey === "explorer" || modelKey === "researcher" ? "haiku" : modelKey;
@@ -77,8 +177,7 @@
   function sessionCostTotal(usage) {
     var u = usage || emptyUsage();
     return ["opus", "fable", "sonnet", "haiku"].reduce(function (sum, key) {
-      var bucket = u[key] || { in: 0, out: 0 };
-      return sum + modelCost(key, Number(bucket.in) || 0, Number(bucket.out) || 0);
+      return sum + bucketCost(key, u[key]);
     }, 0);
   }
 
@@ -92,24 +191,30 @@
   function buildSessionSummary(ctx) {
     var c = ctx || {};
     var u = c.usage || emptyUsage();
+    /* inputTokens is the total input (uncached + cache read + cache write); the two cache
+       parts are listed on their own as well. */
     var models = MODEL_KEYS.map(function (key) {
-      var bucket = u[key] || { in: 0, out: 0 };
-      var inn = Math.max(0, Number(bucket.in) || 0);
-      var out = Math.max(0, Number(bucket.out) || 0);
+      var bucket = u[key];
       return {
         model: key,
-        inputTokens: inn,
-        outputTokens: out,
-        estimatedCostUsd: Number(modelCost(rateKeyFor(key), inn, out).toFixed(6))
+        inputTokens: bucketInput(bucket),
+        cacheReadTokens: partOf(bucket, "cacheRead"),
+        cacheWriteTokens: partOf(bucket, "cacheWrite"),
+        outputTokens: partOf(bucket, "out"),
+        estimatedCostUsd: Number(bucketCost(rateKeyFor(key), bucket).toFixed(6))
       };
     });
     var billed = ["opus", "fable", "sonnet", "haiku"];
-    var totalIn = billed.reduce(function (n, k) {
-      return n + (Number((u[k] || {}).in) || 0);
-    }, 0);
-    var totalOut = billed.reduce(function (n, k) {
-      return n + (Number((u[k] || {}).out) || 0);
-    }, 0);
+    function billedSum(read) {
+      return billed.reduce(function (n, k) {
+        return n + read(u[k]);
+      }, 0);
+    }
+    function partSum(part) {
+      return billedSum(function (b) {
+        return partOf(b, part);
+      });
+    }
 
     return {
       generatedAt: c.generatedAt || new Date().toISOString(),
@@ -118,8 +223,10 @@
       projectLabel: c.projectLabel || null,
       disclaimer: c.disclaimer || "",
       totals: {
-        inputTokens: totalIn,
-        outputTokens: totalOut,
+        inputTokens: billedSum(bucketInput),
+        cacheReadTokens: partSum("cacheRead"),
+        cacheWriteTokens: partSum("cacheWrite"),
+        outputTokens: partSum("out"),
         estimatedCostUsd: Number(sessionCostTotal(u).toFixed(6))
       },
       models: models,
@@ -137,6 +244,8 @@
   }
 
   function summaryToCsv(summary) {
+    /* The CSV keeps its four columns (a stable contract, pinned in dashboard-units);
+       inputTokens already includes cache, and the JSON summary carries the parts. */
     var lines = ["model,inputTokens,outputTokens,estimatedCostUsd"];
     summary.models.forEach(function (row) {
       lines.push([row.model, row.inputTokens, row.outputTokens, row.estimatedCostUsd].join(","));
@@ -156,13 +265,19 @@
 
   window.WorkshopBillMath = {
     RATES: RATES,
+    LONG_RATES: LONG_RATES,
+    LONG_PROMPT_TOKENS: LONG_PROMPT_TOKENS,
     MODEL_KEYS: MODEL_KEYS,
+    emptyBucket: emptyBucket,
     emptyUsage: emptyUsage,
+    usageParts: usageParts,
+    addParts: addParts,
+    bucketInput: bucketInput,
+    bucketCost: bucketCost,
     usageGrandTotal: usageGrandTotal,
     formatTokens: formatTokens,
     formatMoney: formatMoney,
     normalizeModel: normalizeModel,
-    modelCost: modelCost,
     rateKeyFor: rateKeyFor,
     sessionCostTotal: sessionCostTotal,
     buildSessionSummary: buildSessionSummary,

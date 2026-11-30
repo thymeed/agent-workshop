@@ -280,13 +280,39 @@ async function smokeBridgeReplayRowsSkipDaily(browser) {
       });
       const afterReplay = h.getDailyStats().tokens;
       h.applyLiveEvent({ id: 91003, role: "parent", message: "live row", usage });
-      return { base, afterReplay, afterLive: h.getDailyStats().tokens };
+      const afterLive = h.getDailyStats().tokens;
+      /* app.js forwards cache parts and promptTokens to the Bill (issue #51) */
+      const cost = (id) => Number(document.getElementById(id).textContent.replace("$", ""));
+      const haikuBefore = cost("billHaikuCost");
+      h.applyLiveEvent({
+        id: 91004,
+        role: "parent",
+        message: "cached row",
+        usage: { model: "opus", role: "parent", in: 10, out: 5, cacheRead: 1000, cacheWrite: 200 }
+      });
+      const afterCache = h.getDailyStats().tokens;
+      const opusTip = document.getElementById("billOpusIn").getAttribute("data-tip-detail");
+      /* an output-only row of a long Haiku request: 100000 out at $2.50 per 1M = $0.25 */
+      h.applyLiveEvent({
+        id: 91005,
+        role: "explorer",
+        message: "long haiku row",
+        usage: { model: "haiku", role: "explorer", in: 0, out: 100000, promptTokens: 150000 }
+      });
+      const haikuDelta = cost("billHaikuCost") - haikuBefore;
+      return { base, afterReplay, afterLive, afterCache, opusTip, haikuDelta };
     });
     if (!r) errors.push("missing hooks");
     else {
       if (r.afterReplay !== r.base)
         errors.push("replay rows counted toward daily tokens: " + r.afterReplay);
       if (r.afterLive !== r.base + 150) errors.push("a live row must count: " + r.afterLive);
+      if (r.afterCache !== r.afterLive + 1215)
+        errors.push("daily tokens must include cache tokens: " + (r.afterCache - r.afterLive));
+      if (!/cache read 1K/.test(r.opusTip || ""))
+        errors.push("Bill In tip must list the cache read part: " + r.opusTip);
+      if (!(Math.abs(r.haikuDelta - 0.25) < 0.006))
+        errors.push("a long Haiku request must bill at the long rate: +" + r.haikuDelta);
     }
   } finally {
     await page.close();

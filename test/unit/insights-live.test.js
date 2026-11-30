@@ -59,7 +59,15 @@ function billTotal(rows) {
     const role = ev.role || "parent";
     if (ev.usage) {
       bill.addUsage(
-        { model: ev.usage.model, role: ev.usage.role || role, in: ev.usage.in, out: ev.usage.out },
+        {
+          model: ev.usage.model,
+          role: ev.usage.role || role,
+          in: ev.usage.in,
+          out: ev.usage.out,
+          cacheRead: ev.usage.cacheRead,
+          cacheWrite: ev.usage.cacheWrite,
+          promptTokens: ev.usage.promptTokens
+        },
         { skipDaily: true }
       );
     }
@@ -115,16 +123,16 @@ test("agents off their role default are priced at their real models", () => {
   assert.equal(lead.parentId, null);
   assert.equal(lead.role, "parent");
   assert.equal(lead.model, "sonnet");
-  assert.equal(lead.cost, BM.modelCost("sonnet", 1000, 200));
+  assert.equal(lead.cost, BM.bucketCost("sonnet", { in: 1000, out: 200 }));
   const worker = a["live-subagent-1-haiku"];
   assert.equal(worker.name, "Worker 1");
   assert.equal(worker.parentId, "live-session");
   assert.equal(worker.model, "haiku");
-  assert.equal(worker.cost, BM.modelCost("haiku", 3000, 400));
+  assert.equal(worker.cost, BM.bucketCost("haiku", { in: 3000, out: 400 }));
   const res = a["live-subagent-2-opus"];
   assert.equal(res.name, "Researcher 2");
   assert.equal(res.role, "explorer");
-  assert.equal(res.cost, BM.modelCost("opus", 500, 50));
+  assert.equal(res.cost, BM.bucketCost("opus", { in: 500, out: 50 }));
   const m = ledgerOf(rows).byModel();
   assert.deepEqual(
     { opus: m.opus.in, sonnet: m.sonnet.in, haiku: m.haiku.in, fable: m.fable.in },
@@ -146,8 +154,8 @@ test("a subagent that switches model gets one row per model at its own rate", ()
   assert.equal(h.name, "Worker 3 · Haiku");
   assert.equal(s.inputTokens, 150);
   assert.equal(s.outputTokens, 15);
-  assert.equal(s.cost, BM.modelCost("sonnet", 150, 15));
-  assert.equal(h.cost, BM.modelCost("haiku", 200, 20));
+  assert.equal(s.cost, BM.bucketCost("sonnet", { in: 150, out: 15 }));
+  assert.equal(h.cost, BM.bucketCost("haiku", { in: 200, out: 20 }));
   assert.equal(s.sourceKey, h.sourceKey);
 });
 
@@ -171,7 +179,7 @@ test("a parent spawn row's usage stays on the parent; totals equal the Bill exac
   assert.equal(agents.length, 2);
   assert.equal(a["live-session-opus"].inputTokens, 1234 + 777);
   assert.equal(a["live-session-opus"].outputTokens, 321 + 99);
-  assert.equal(a["live-subagent-1-sonnet"].inputTokens, 4567 + 11);
+  assert.equal(a["live-subagent-1-sonnet"].inputTokens, 4567 + 11 + 99999, "cache read counts");
   assert.equal(a["live-subagent-1-sonnet"].outputTokens, 890 + 7);
 
   const bill = billTotal(rows);
@@ -179,9 +187,9 @@ test("a parent spawn row's usage stays on the parent; totals equal the Bill exac
   for (const k of ["opus", "fable", "sonnet", "haiku"]) {
     const sumIn = agents.filter((x) => x.model === k).reduce((n, x) => n + x.inputTokens, 0);
     const sumOut = agents.filter((x) => x.model === k).reduce((n, x) => n + x.outputTokens, 0);
-    assert.equal(sumIn, bill.usage[k].in, k + " in: agents sum === Bill");
+    assert.equal(sumIn, BM.bucketInput(bill.usage[k]), k + " in: agents sum === Bill");
     assert.equal(sumOut, bill.usage[k].out, k + " out: agents sum === Bill");
-    assert.equal(byModel[k].in, bill.usage[k].in, k + " byModel in === Bill");
+    assert.equal(byModel[k].in, BM.bucketInput(bill.usage[k]), k + " byModel in === Bill");
     assert.equal(byModel[k].out, bill.usage[k].out, k + " byModel out === Bill");
   }
   const asRun = A.bucketsCost(byModel);
@@ -197,7 +205,6 @@ test("rows without usage add nothing; done rows with subagentTokens add $0", () 
     row("session", "worker", null, { type: "done", subagentTokens: 500000 }),
     row("session", "worker", null, { type: "error", subagentTokens: 1000 }),
     row("session", "parent", null, { kind: "message", message: "task / turn" }),
-    row("session", "parent", { model: "opus", in: 0, out: 0, cacheRead: 5000, cacheWrite: 10 }),
     row("subagent:2", "worker", { model: "", in: 0, out: 0 })
   ]);
   assert.deepEqual(plain(ledger.agents()), []);
@@ -207,6 +214,13 @@ test("rows without usage add nothing; done rows with subagentTokens add $0", () 
     assert.equal(m[k].cost, 0, k);
   }
   assert.equal(A.bucketsCost(m), 0);
+  /* a row with cache tokens only is billable (issue #51) */
+  const cacheOnly = ledgerOf([
+    row("session", "parent", { model: "opus", in: 0, out: 0, cacheRead: 5000, cacheWrite: 10 })
+  ]).agents();
+  assert.equal(cacheOnly.length, 1);
+  assert.equal(cacheOnly[0].inputTokens, 5010);
+  assert.equal(cacheOnly[0].cost, (5000 / 1e6) * 0.2 + (10 / 1e6) * 5);
 });
 
 test("an unknown, missing or malformed source is the parent", () => {
@@ -328,7 +342,7 @@ test("each row under one cent still sums to the Bill exactly", () => {
     const src = i % 3 === 0 ? "session" : "subagent:" + (i % 4);
     rows.push(row(src, "worker", { model: ["opus", "haiku", "sonnet"][i % 3], in: 7, out: 3 }));
   }
-  assert.ok(BM.modelCost("opus", 7, 3) < 0.01);
+  assert.ok(BM.bucketCost("opus", { in: 7, out: 3 }) < 0.01);
   assert.equal(A.bucketsCost(ledgerOf(rows).byModel()), billTotal(rows).total);
 });
 
@@ -367,7 +381,7 @@ test("allowAuto false: no Auto suggestion and no All Auto scenario", () => {
 /** Bill-order sum of { model: {in, out} } computed here, not through Insights. */
 function billOrderSum(buckets) {
   return ["opus", "fable", "sonnet", "haiku"].reduce(
-    (s, k) => (buckets[k] ? s + BM.modelCost(k, buckets[k].in, buckets[k].out) : s),
+    (s, k) => (buckets[k] ? s + BM.bucketCost(k, { in: buckets[k].in, out: buckets[k].out }) : s),
     0
   );
 }
@@ -398,8 +412,8 @@ test("children Haiku: a Sonnet Lead stays Sonnet; scenario = As run minus the ch
   assert.equal(cheap.label, "Lead as run (Sonnet) · children Haiku");
 
   /* Independent: the children's as-run cost minus the same tokens at Haiku. */
-  const kidsAsRun = kids.reduce((s, k) => s + BM.modelCost(k[2], k[3], k[4]), 0);
-  const kidsAtHaiku = kids.reduce((s, k) => s + BM.modelCost("haiku", k[3], k[4]), 0);
+  const kidsAsRun = kids.reduce((s, k) => s + BM.bucketCost(k[2], { in: k[3], out: k[4] }), 0);
+  const kidsAtHaiku = kids.reduce((s, k) => s + BM.bucketCost("haiku", { in: k[3], out: k[4] }), 0);
   const savings = kidsAsRun - kidsAtHaiku;
   assert.ok(savings > 0);
   /* As run - savings is a different float order than the Bill-order sum of the remapped
@@ -565,4 +579,145 @@ test("event path output on the demo fixture is unchanged by the refactor", () =>
     assert.deepEqual(now, baseline[key], key);
   }
   assert.ok(baseline.bill.suggestions.length > 0, "baseline exercises suggestions");
+});
+
+/* ---- Prompt-cache billing (issue #51): Insights prices like the Bill ---- */
+
+/** Mixed rows with cache tokens: a long Haiku request over three rows and an explorer sub-row. */
+function cacheRows() {
+  return [
+    row("session", "parent", {
+      model: "opus",
+      in: 48,
+      cacheRead: 116000,
+      cacheWrite: 3000,
+      out: 17000,
+      promptTokens: 119048
+    }),
+    row("subagent:1", "worker", {
+      model: "sonnet",
+      in: 88,
+      cacheRead: 60000,
+      cacheWrite: 2000,
+      out: 47000,
+      promptTokens: 62088
+    }),
+    row("subagent:2", "explorer", {
+      model: "haiku",
+      in: 10,
+      cacheRead: 95000,
+      cacheWrite: 5000,
+      out: 5,
+      promptTokens: 100010
+    }),
+    row("subagent:2", "explorer", { model: "haiku", in: 0, out: 195, promptTokens: 100010 }),
+    row("subagent:2", "explorer", { model: "haiku", in: 0, out: 700, promptTokens: 100010 }),
+    row("subagent:3", "researcher", {
+      model: "haiku",
+      in: 3,
+      cacheRead: 7,
+      cacheWrite: 11,
+      out: 13,
+      promptTokens: 21
+    })
+  ];
+}
+
+test("(f) Insights live total equals the Bill's sessionCostTotal at full precision, with cache", () => {
+  const rows = cacheRows();
+  const bill = billTotal(rows);
+  const ledger = ledgerOf(rows);
+  const asRun = A.bucketsCost(ledger.byModel());
+  assert.equal(asRun, bill.total, "As run === Bill, exactly");
+  /* hand check: opus 0.378392 + sonnet 0.481176
+     + haiku long (10*0.5 + 95000*0.05 + 5000*0.625 + 900*2.5)/1M = 0.01013
+     + haiku short (3*0.1 + 7*0.01 + 11*0.125 + 13*0.5)/1M = 0.000008245 */
+  assert.ok(Math.abs(bill.total - (0.378392 + 0.481176 + 0.01013 + 0.000008245)) < 1e-12);
+  /* explorer/researcher sub-rows add no billed cost on top of Haiku */
+  const u = JSON.parse(JSON.stringify(bill.usage));
+  u.explorer = BM.emptyUsage().explorer;
+  u.researcher = BM.emptyUsage().researcher;
+  assert.equal(BM.sessionCostTotal(u), bill.total);
+  /* the agents' costs add up to the same total, and none is billed twice */
+  const agents = ledger.agents();
+  const sum = agents.reduce((n, a) => n + a.cost, 0);
+  assert.ok(Math.abs(sum - bill.total) < 1e-15);
+  /* scenarios that move no tokens price exactly As run */
+  const w = A.whatIfFromAgents(agents, asRun, { allowAuto: false, billOrder: true });
+  const byScenario = Object.fromEntries(w.map((s) => [s.id, s.cost]));
+  assert.equal(byScenario.actual, bill.total);
+});
+
+test("(f) Insights input figures include cache tokens; agents keep the parts for pricing", () => {
+  const a = byId(ledgerOf(cacheRows()).agents());
+  const lead = a["live-session-opus"];
+  assert.equal(lead.inputTokens, 119048, "48 + 116000 + 3000");
+  assert.equal(lead.outputTokens, 17000);
+  assert.ok(Math.abs(lead.cost - 0.378392) < 1e-12);
+  const m = ledgerOf(cacheRows()).byModel();
+  assert.equal(m.opus.tokens.cacheRead, 116000);
+  assert.equal(m.opus.in, 119048, "the input figure includes cache");
+  assert.equal(m.haiku.tokens.cacheRead, 95007);
+  assert.ok(Math.abs(m.haiku.cost - (0.01013 + 0.000008245)) < 1e-12);
+});
+
+test("(e) What-if re-prices an Opus agent at Haiku with the long tier kept per request", () => {
+  /* a long request priced on Opus, then moved to Haiku by All Haiku */
+  const agents = ledgerOf([
+    row("session", "parent", { model: "opus", in: 0, out: 1000, promptTokens: 150000 })
+  ]).agents();
+  const w = A.whatIfFromAgents(agents, agents[0].cost, { allowAuto: false, billOrder: true });
+  const allHaiku = w.find((s) => s.id === "all-haiku").cost;
+  assert.ok(Math.abs(allHaiku - 0.0025) < 1e-15, "1000 out at the long Haiku rate $2.50");
+});
+
+test("events carrying a tokens bucket are priced with their cache parts (Forecast path)", () => {
+  const bucket = BM.emptyUsage().opus;
+  BM.addParts(bucket, BM.usageParts({ in: 48, cacheRead: 116000, cacheWrite: 3000, out: 17000 }));
+  const ev = {
+    ts: "2026-11-01T10:00:00.000Z",
+    sessionId: "live-session",
+    agentId: "live-opus",
+    model: "opus",
+    type: "turn",
+    inputTokens: 119048,
+    outputTokens: 17000,
+    tokens: bucket,
+    files: []
+  };
+  const usage = A.usageByModel([ev]);
+  assert.ok(Math.abs(usage.opus.cost - 0.378392) < 1e-12);
+  assert.ok(Math.abs(A.totalCost([ev]) - 0.378392) < 1e-12);
+});
+
+test("Insights costFor reaches the shared bill-math bucketCost", () => {
+  assert.equal(A.costFor("opus", 1000, 500), BM.bucketCost("opus", { in: 1000, out: 500 }));
+  assert.equal(typeof BM.modelCost, "undefined", "one cost function, no old copy");
+});
+
+test("event path (Demo, Cursor): each turn's own size decides the Haiku tier, not the agent sum", () => {
+  const turn = (inputTokens, outputTokens) => ({
+    ts: "2026-11-01T10:00:00.000Z",
+    sessionId: "s",
+    agentId: "agent-explorer",
+    parentId: "agent-parent",
+    name: "Explorer",
+    model: "haiku",
+    type: "turn",
+    inputTokens,
+    outputTokens,
+    files: ["a.js"]
+  });
+  /* All Haiku prices the agent summary, which must keep each turn on its own tier */
+  const allHaiku = (evs) => A.whatIfScenarios(evs).find((w) => w.id === "all-haiku").cost;
+  /* two short turns (60000 each) sum past 100000 but each stays standard */
+  const short = [turn(60000, 100), turn(60000, 100)];
+  const shortCost = (120000 / 1e6) * 0.1 + (200 / 1e6) * 0.5;
+  assert.ok(Math.abs(A.totalCost(short) - shortCost) < 1e-15);
+  assert.ok(Math.abs(allHaiku(short) - shortCost) < 1e-15);
+  /* one long turn (100001) is long: 100001 * $0.50 + 100 * $2.50, per 1M */
+  const long = [turn(100001, 100)];
+  const longCost = (100001 / 1e6) * 0.5 + (100 / 1e6) * 2.5;
+  assert.ok(Math.abs(A.totalCost(long) - longCost) < 1e-15);
+  assert.ok(Math.abs(allHaiku(long) - longCost) < 1e-15);
 });
