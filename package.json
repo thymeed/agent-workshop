@@ -112,7 +112,7 @@
   },
   "overrides": {
     "app-builder-lib": {
-      "minimatch": "11.0.1",
+      "minimatch": "11.0.8",
       "@electron/asar": {
         "minimatch": "3.1.5"
       },
@@ -120,7 +120,7 @@
         "minimatch": "5.1.9"
       },
       "@electron/universal": {
-        "minimatch": "11.0.1",
+        "minimatch": "11.0.8",
         "dir-compare": {
           "minimatch": "3.1.5"
         }
