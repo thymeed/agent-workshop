@@ -62,8 +62,11 @@ function postSource(port, source) {
         }
       },
       (res) => {
-        res.resume();
-        res.on("end", () => resolve(res.statusCode));
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () =>
+          resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString("utf8") })
+        );
       }
     );
     req.on("timeout", () => req.destroy(new Error("timeout")));
@@ -94,6 +97,29 @@ async function waitForBridge(port, deadline) {
     await sleep(1000);
   }
   return null;
+}
+
+// The page in the Electron window may reconcile its stored source right after it connects.
+// Poll /api/status until `ready(status)` holds on two polls in a row, so the steps after it do
+// not race that reconcile. On timeout, fail with what we waited for and the last status seen.
+async function waitForStatus(port, what, ready, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  let hits = 0;
+  while (Date.now() < deadline) {
+    try {
+      const r = await get(`http://127.0.0.1:${port}/api/status`);
+      last = JSON.parse(r.body);
+      hits = ready(last) ? hits + 1 : 0;
+      if (hits >= 2) return last;
+    } catch (_e) {
+      hits = 0;
+    }
+    await sleep(300);
+  }
+  throw new Error(
+    `timed out after ${timeoutMs} ms waiting for ${what} (last: source=${last && last.source}, sseClients=${last && last.sseClients})`
+  );
 }
 
 function killTree(child) {
@@ -239,9 +265,22 @@ async function main() {
       const saltFile = path.join(saltDir, "label-salt.bin");
       assert.ok(fs.existsSync(saltFile), "the salt landed in the fake home's config folder");
       assert.strictEqual(fs.statSync(saltFile).size, 16, "the salt is 16 bytes");
-      assert.strictEqual(await postSource(port, "cursor"), 200, "switching to Cursor must work");
-      const cursorStatus = JSON.parse((await get(`http://127.0.0.1:${port}/api/status`)).body);
-      assert.strictEqual(cursorStatus.source, "cursor");
+      await waitForStatus(port, "the page to connect", (st) => st.sseClients >= 1, 15000);
+      // Read the switched source from the POST response: the page in the Electron window may
+      // reconcile its own stored choice right after, so a later /api/status read can race it.
+      const switched = await postSource(port, "cursor");
+      assert.strictEqual(switched.status, 200, "switching to Cursor must work");
+      assert.deepStrictEqual(
+        JSON.parse(switched.body),
+        { ok: true, source: "cursor" },
+        "the switch response reports the new source"
+      );
+      const cursorStatus = await waitForStatus(
+        port,
+        "the source to settle on cursor with a page connected",
+        (st) => st.source === "cursor" && st.sseClients >= 1,
+        15000
+      );
       assert.strictEqual(
         cursorStatus.transcripts,
         path.join(projectsRoot, "_none", "agent-transcripts"),
