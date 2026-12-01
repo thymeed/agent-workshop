@@ -166,7 +166,11 @@ test("redactString stays linear on a long Authorization header value", () => {
     (n) => "Authorization: Digest " + 'k="v", '.repeat(n),
     (n) => "Authorization: " + "a".repeat(n),
     (n) => '"Authorization": "' + "a ".repeat(n),
-    (n) => "Authorization:" + " ".repeat(n) + "x"
+    (n) => "Authorization:" + " ".repeat(n) + "x",
+    (n) => '\\"Authorization\\": \\"' + "a".repeat(n) + '\\"',
+    (n) => '"Authorization: ' + "a ".repeat(n),
+    (n) => "Authorization=Digest " + 'k="v", '.repeat(n),
+    (n) => '"Authorization":"Basic x",'.repeat(n)
   ];
   for (const shape of shapes) {
     const best = (n) => {
@@ -256,6 +260,129 @@ test("Authorization text that is not a header value is not redacted", () => {
   assert.equal(
     redactString("The Authorization header is described in the docs"),
     "The Authorization header is described in the docs"
+  );
+});
+
+test("two JSON keys on one line are both redacted and the JSON still parses", () => {
+  const input = '{"a":{"Authorization":"Basic x"},"b":{"Authorization":"Basic SECRET2"}}';
+  const out = redactString(input);
+  assert.equal(
+    out,
+    '{"a":{"Authorization":"Basic [REDACTED]"},"b":{"Authorization":"Basic [REDACTED]"}}'
+  );
+  assert.equal(JSON.parse(out).b.Authorization, "Basic [REDACTED]");
+});
+
+test("two JSON keys with different schemes on one line are both redacted", () => {
+  assert.equal(
+    redactString('"Authorization":"Basic S1","Authorization":"Digest S2"'),
+    '"Authorization":"Basic [REDACTED]","Authorization":"Digest [REDACTED]"'
+  );
+});
+
+test("two header lines are both redacted and the line breaks are kept", () => {
+  assert.equal(
+    redactString("Authorization: Basic S1\nAuthorization: Digest S2"),
+    "Authorization: Basic [REDACTED]\nAuthorization: Digest [REDACTED]"
+  );
+});
+
+test("a header in a curl command keeps the rest of the command after its closing quote", () => {
+  assert.equal(
+    redactString('curl -H "Authorization: Basic X" https://example.invalid/'),
+    'curl -H "Authorization: Basic [REDACTED]" https://example.invalid/'
+  );
+  assert.equal(
+    redactString("curl -H 'Authorization: Basic X' https://example.invalid/"),
+    "curl -H 'Authorization: Basic [REDACTED]' https://example.invalid/"
+  );
+});
+
+test("an escaped JSON key inside a JSON string is redacted and the outer JSON stays valid", () => {
+  assert.equal(
+    redactString('\\"Authorization\\": \\"Basic X\\"'),
+    '\\"Authorization\\": \\"Basic [REDACTED]\\"'
+  );
+  const outer = JSON.stringify({ log: '"Authorization": "Basic X"' });
+  const out = redactString(outer);
+  assert.equal(JSON.parse(out).log, '"Authorization": "Basic [REDACTED]"');
+});
+
+test("an escaped JSON key redacts a credential that contains the letters r and R", () => {
+  const cred = "fakeSecretCredRr==";
+  assert.equal(
+    redactString('\\"Authorization\\": \\"Basic ' + cred + '\\"'),
+    '\\"Authorization\\": \\"Basic [REDACTED]\\"'
+  );
+  const outer = JSON.stringify({ log: '"Authorization": "Basic ' + cred + '"' });
+  const out = redactString(outer);
+  assert.ok(!out.includes(cred), out);
+  assert.equal(JSON.parse(out).log, '"Authorization": "Basic [REDACTED]"');
+});
+
+test("Authorization with a space before the colon, a tab after the scheme, or lowercase scheme", () => {
+  assert.equal(redactString("Authorization : Basic X"), "Authorization : Basic [REDACTED]");
+  assert.equal(redactString("Authorization: Basic\tX"), "Authorization: Basic\t[REDACTED]");
+  assert.equal(redactString("Authorization: basic X"), "Authorization: basic [REDACTED]");
+});
+
+test("an uppercase JSON key, a spaced = and a quoted = value are redacted", () => {
+  assert.equal(
+    redactString('{"AUTHORIZATION": "Basic X"}'),
+    '{"AUTHORIZATION": "Basic [REDACTED]"}'
+  );
+  assert.equal(redactString("Authorization = Basic X"), "Authorization = Basic [REDACTED]");
+  assert.equal(redactString('Authorization="Basic X"'), 'Authorization="Basic [REDACTED]"');
+});
+
+test("CRLF line ends and a folded header keep the next line", () => {
+  assert.equal(
+    redactString("Authorization: Basic X\r\nnext line"),
+    "Authorization: Basic [REDACTED]\r\nnext line"
+  );
+  assert.equal(redactString("Authorization:\n Basic X"), "Authorization:\n Basic [REDACTED]");
+});
+
+test("an unterminated quote redacts to the end of the line", () => {
+  assert.equal(redactString('Authorization: "Basic X'), 'Authorization: "Basic [REDACTED]');
+});
+
+test("Bearer values in JSON and in the = form are left to the Bearer rule", () => {
+  assert.equal(redactString('"Authorization": "Bearer x"'), '"Authorization": "Bearer [REDACTED]"');
+  assert.equal(redactString("Authorization=Bearer x"), "Authorization=Bearer [REDACTED]");
+});
+
+test("the = form keeps Basic and redacts the credential", () => {
+  assert.equal(redactString("Authorization=Basic S1"), "Authorization=Basic [REDACTED]");
+});
+
+test("the = form keeps Digest and redacts the rest of the line", () => {
+  assert.equal(
+    redactString('Authorization=Digest username="fakeuser", response="fakeresp"'),
+    "Authorization=Digest [REDACTED]"
+  );
+  assert.equal(
+    redactString('Authorization=Digest u="x"\nnext line'),
+    "Authorization=Digest [REDACTED]\nnext line"
+  );
+});
+
+test("the = form keeps Negotiate and redacts the credential", () => {
+  assert.equal(redactString("Authorization=Negotiate S1"), "Authorization=Negotiate [REDACTED]");
+});
+
+test("the = form keeps NTLM and redacts the credential", () => {
+  assert.equal(redactString("Authorization=NTLM S1"), "Authorization=NTLM [REDACTED]");
+});
+
+test("the = form keeps Token and redacts the credential", () => {
+  assert.equal(redactString("Authorization=Token S1"), "Authorization=Token [REDACTED]");
+});
+
+test("the = form keeps AWS4-HMAC-SHA256 and redacts the credential", () => {
+  assert.equal(
+    redactString("Authorization=AWS4-HMAC-SHA256 S1"),
+    "Authorization=AWS4-HMAC-SHA256 [REDACTED]"
   );
 });
 
