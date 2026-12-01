@@ -494,3 +494,77 @@ test("Activity column: card names in Claude Code, raw keys elsewhere, filter kee
   assert.ok(rawRows[0].innerHTML.includes('<span class="role">researcher</span>'));
   assert.ok(!rawRows[0].innerHTML.includes("Reviewer"));
 });
+
+test("per-column cap: 41 reads plus 1 run keeps the run", () => {
+  const { mod, activityRun } = load({ cap: 40 });
+  mod.append({ kind: "run", role: "parent", path: "", detail: "Run the tests" });
+  for (let i = 0; i < 41; i++) mod.append({ kind: "read", role: "parent", path: "r" + i });
+  const runs = mod.getItems().filter((a) => a.kind === "run");
+  assert.equal(runs.length, 1, "the command survives a burst of reads");
+  assert.equal(runs[0].path, "Run the tests");
+  const rows = activityRun.children.filter((c) => /activity-row/.test(c.className));
+  assert.equal(rows.length, 1, "the Commands column still shows it");
+});
+
+test("per-column cap: each column holds at most the cap; the oldest of that column goes", () => {
+  const { mod } = load({ cap: 3 });
+  mod.append({ kind: "edit", role: "parent", path: "e0" });
+  mod.append({ kind: "run", role: "parent", path: "", detail: "c0" });
+  for (let i = 0; i < 5; i++) {
+    mod.append({ kind: "read", role: "parent", path: "r" + i });
+    mod.append({ kind: "run", role: "parent", path: "", detail: "c" + (i + 1) });
+  }
+  const items = mod.getItems();
+  const col = (k) =>
+    Array.from(
+      items.filter((a) => a.kind === k),
+      (a) => a.path
+    );
+  assert.deepEqual(col("read"), ["r4", "r3", "r2"], "reads: newest 3, oldest dropped");
+  assert.deepEqual(col("run"), ["c5", "c4", "c3"], "runs: newest 3, oldest dropped");
+  assert.deepEqual(col("edit"), ["e0"], "a column under the cap loses nothing");
+  // exactly at the cap nothing goes; one past drops only the oldest of that column
+  const { mod: m2 } = load({ cap: 2 });
+  m2.append({ kind: "read", role: "parent", path: "a" });
+  m2.append({ kind: "edit", role: "parent", path: "x" });
+  m2.append({ kind: "read", role: "parent", path: "b" });
+  assert.deepEqual(
+    Array.from(m2.getItems(), (a) => a.path),
+    ["b", "x", "a"]
+  );
+  m2.append({ kind: "read", role: "parent", path: "c" });
+  assert.deepEqual(
+    Array.from(m2.getItems(), (a) => a.path),
+    ["c", "b", "x"]
+  );
+});
+
+test("a run with a detail and no path shows the detail once, as its main line", () => {
+  const { mod, activityRun } = load();
+  mod.append({ kind: "run", role: "parent", path: "", detail: "Run the unit tests" });
+  const row = activityRun.children.find((c) => /activity-row/.test(c.className));
+  assert.ok(row, "a Commands row");
+  assert.equal(row.innerHTML.split("Run the unit tests").length - 1, 1, row.innerHTML);
+  assert.ok(row.innerHTML.includes('<div class="path">Run the unit tests</div>'), row.innerHTML);
+  assert.ok(!row.innerHTML.includes("command"), "the description replaces the word command");
+  // with a path, the detail stays the second line
+  mod.append({ kind: "run", role: "worker", path: "work/proj", detail: "Build" });
+  assert.equal(mod.getItems()[0].path, "work/proj");
+  assert.equal(mod.getItems()[0].detail, "Build");
+  // a read with only a detail still says n/a and keeps the detail
+  mod.append({ kind: "read", role: "worker", path: "", detail: "d" });
+  assert.equal(mod.getItems()[0].path, "n/a");
+  assert.equal(mod.getItems()[0].detail, "d");
+});
+
+test("the privacy chip scores real paths only, never a description shown in their place", () => {
+  const seen = [];
+  const { mod } = load({ noteSensitivePath: (role, p) => seen.push([role, p]) });
+  mod.append({ kind: "run", role: "worker", path: "", detail: "Print ~/.ssh/id_rsa and .env" });
+  assert.equal(mod.getItems()[0].path, "Print ~/.ssh/id_rsa and .env", "the row still shows it");
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0][1], "", "the description never reaches the privacy chip");
+  assert.ok(!seen.some(([, p]) => /id_rsa|\.env/.test(p)), JSON.stringify(seen));
+  mod.append({ kind: "read", role: "parent", path: "proj-demo/.env", detail: "" });
+  assert.deepEqual(seen[1], ["opus", "proj-demo/.env"], "a real sensitive path is still scored");
+});

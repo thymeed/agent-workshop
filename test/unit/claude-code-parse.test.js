@@ -1265,3 +1265,113 @@ test("SYNTHETIC: promptTokens is the running maximum of the request, never the c
   /* the partial line's output belongs to a long-tier request */
   assert.ok(usage[2].promptTokens > 100000);
 });
+
+/* SYNTHETIC: the Commands column shows the Bash call's own description, never its command. */
+const bashDetail = (input) => {
+  const rows = toolRows("Bash", input);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].message, "run · Bash", "the row message stays fixed");
+  return rows[0].activity.detail;
+};
+
+test("SYNTHETIC: a Bash description reaches activity.detail; the command never does", () => {
+  const rows = toolRows("Bash", {
+    command: "curl -H x RAW-COMMAND-TEXT",
+    description: "List the test files"
+  });
+  assert.equal(rows[0].activity.kind, "run");
+  assert.equal(rows[0].activity.detail, "List the test files");
+  assert.ok(!JSON.stringify(rows).includes("RAW-COMMAND-TEXT"), JSON.stringify(rows));
+  // a command alone gives no detail and still never leaks
+  const bare = toolRows("Bash", { command: "echo RAW-COMMAND-TEXT" });
+  assert.equal(bare[0].activity.detail, "");
+  assert.ok(!JSON.stringify(bare).includes("RAW-COMMAND-TEXT"));
+});
+
+test("SYNTHETIC: a missing or non-string Bash description gives an empty detail", () => {
+  for (const description of [undefined, null, 42, true, ["List files"], { a: "List files" }]) {
+    const input = { command: "ls" };
+    if (description !== undefined) input.description = description;
+    assert.equal(bashDetail(input), "", JSON.stringify(description));
+  }
+  assert.equal(bashDetail({ command: "ls", description: "" }), "");
+  assert.equal(bashDetail({ command: "ls", description: "   " }), "");
+});
+
+test("SYNTHETIC: only Bash carries a detail; other tools keep an empty one", () => {
+  const rows = toolRows("Read", { file_path: "src/a.js", description: "Read the file" });
+  assert.equal(rows[0].activity.path, "src/a.js");
+  assert.equal(rows[0].activity.detail, "");
+});
+
+test("SYNTHETIC: an invisible character inside a key is dropped before redaction", () => {
+  const zw = String.fromCharCode(0x200b);
+  for (const inv of [zw, String.fromCharCode(0x202e), String.fromCharCode(0)]) {
+    const d = bashDetail({ description: "use sk-ABC" + inv + "DEFGHIJKLMNOP now" });
+    assert.equal(d, "use [REDACTED] now", inv.charCodeAt(0).toString(16));
+  }
+});
+
+test("SYNTHETIC: the description is cut at 72 characters, after redaction", () => {
+  const s71 = "a".repeat(71);
+  const s72 = "b".repeat(72);
+  const s73 = "c".repeat(73);
+  assert.equal(bashDetail({ description: s71 }), s71);
+  assert.equal(bashDetail({ description: s72 }), s72);
+  const cut = bashDetail({ description: s73 });
+  assert.equal(cut, "c".repeat(71) + "…");
+  assert.equal(cut.length, 72);
+  // a key across the cut: cutting first would leave "sk-AB" (too short for the rule)
+  const across = bashDetail({ description: "x".repeat(65) + " sk-ABCDEFGHIJKLMNOP" });
+  assert.ok(!across.includes("sk-"), across);
+  assert.ok(!across.includes("ABC"), across);
+  assert.equal(across, "x".repeat(65) + " [REDA…");
+  // a huge description is bounded
+  assert.equal(bashDetail({ description: "d".repeat(100000) }).length, 72);
+});
+
+test("SYNTHETIC: every secret rule of redactString applies to a Bash description", () => {
+  const cases = [
+    ["sk", "key sk-abcdefghijklmnop end", "abcdefghijklmnop"],
+    ["gh", "tok ghp_" + "a1".repeat(10) + " end", "a1a1a1"],
+    ["github_pat", "tok github_pat_" + "b2".repeat(10) + " end", "b2b2b2"],
+    ["xox", "tok xoxb-1234567890ab end", "1234567890ab"],
+    ["AKIA", "tok AKIAABCDEFGHIJKLMNOP end", "ABCDEFGHIJKLMNOP"],
+    ["AIza", "tok AIza" + "Q".repeat(35) + " end", "QQQQQQ"],
+    ["glpat", "tok glpat-" + "c3".repeat(10) + " end", "c3c3c3"],
+    ["jwt", "tok eyJhbGciOi.eyJzdWIi.c2lnbmF0dXJl end", "c2lnbmF0dXJl"],
+    ["pem", "-----BEGIN PRIVATE KEY-----MIIEsecretbody-----END PRIVATE KEY-----", "MIIEsecretbody"],
+    ["query", "fetch /x?token=qrysecret1 end", "qrysecret1"],
+    ["json", 'set {"password": "jsonsecret1"} end', "jsonsecret1"],
+    ["kv", "use password=kvsecret1 end", "kvsecret1"],
+    ["bearer", "send Bearer bearersecret1 end", "bearersecret1"],
+    ["auth-bearer", "Authorization: Bearer abc!tailsecret1 end", "tailsecret1"],
+    ["auth-other", "Authorization=authsecret1 end", "authsecret1"],
+    ["signed-url", "get /f?Signature=sigsecret1 end", "sigsecret1"],
+    ["npm", "tok npm_" + "N".repeat(36) + " end", "NNNNNN"],
+    ["url-creds", "clone https://user:credsecret1@host.test/r end", "credsecret1"]
+  ];
+  for (const [rule, description, secret] of cases) {
+    const d = bashDetail({ description });
+    assert.ok(d.includes("[REDACTED]"), rule + ": " + d);
+    assert.ok(!d.includes(secret), rule + ": " + d);
+  }
+});
+
+test("SYNTHETIC: redaction runs on the raw description, before any tag strip, fold or slice", () => {
+  const aiza = "AIza" + "Kq7".repeat(11) + "Zx";
+  const zw = String.fromCharCode(0x200b);
+  const cases = [
+    ["tag in a kv secret", "login password=P<a>ss!word123", ["ss!word123", "word123", "P<a>"]],
+    ["tag in URL credentials", "clone https://user:pa<ss>word9@host.test/r", ["word9", "pa<ss>"]],
+    ["key past the old 4096 slice", " ".repeat(4087) + "sk-abcdefghijklmnop", ["abcdef", "sk-"]],
+    ["key past 4096 behind spaces", " ".repeat(4058) + aiza, ["Kq7Kq7", "AIza"]],
+    ["key past 4096 behind ZWSPs", zw.repeat(4058) + aiza, ["Kq7Kq7", "AIza"]]
+  ];
+  assert.equal(aiza.length, 39, "AIza plus 35 characters");
+  for (const [name, description, fragments] of cases) {
+    const d = bashDetail({ description });
+    assert.ok(d.includes("[REDACTED]"), name + ": " + d);
+    for (const f of fragments) assert.ok(!d.includes(f), name + " leaks " + f + ": " + d);
+  }
+});

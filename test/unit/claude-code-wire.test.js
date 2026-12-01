@@ -573,3 +573,16 @@ test("usage rows forward promptTokens; every row of one request carries the same
   const ev = W.eventFromRow({ role: "parent", usage: { model: "opus", in: 1, out: 1 } });
   assert.equal(ev.usage.promptTokens, 0);
 });
+
+test("a Bash description keeps its words; an absolute path in it becomes [path]", () => {
+  const win = "C:" + BS + "Users" + BS + "user" + BS + "proj-demo" + BS + "x.js";
+  const ev = toolEvent("Bash", { command: "node x.js", description: "Run " + win + " now" });
+  assert.equal(ev.message, "run · Bash");
+  assert.equal(ev.activity.detail, "Run [path] now");
+  const posix = toolEvent("Bash", { description: "Run /home/user/proj-demo/run.sh" });
+  assert.equal(posix.activity.detail, "Run [path]");
+  assert.equal(
+    toolEvent("Bash", { description: "List the files" }).activity.detail,
+    "List the files"
+  );
+});
