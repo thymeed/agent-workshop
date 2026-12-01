@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   ci:
     name: Lint, test, build check (${{ matrix.os }})
@@ -33,6 +37,7 @@ jobs:
         run: npm ci
 
       - name: Cache Playwright browsers
+        id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -54,7 +59,16 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-electron-
 
+      # Windows: --with-deps only installed the Media Foundation Windows feature (about 3 min on
+      # the runner, run 46721625340), and a cache hit already has the browser, so Windows skips
+      # the step on a hit and otherwise installs the browser without --with-deps.
+      - name: Install Playwright Chromium (Windows)
+        if: runner.os == 'Windows' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
+
+      # Linux and macOS keep --with-deps on every run: the system packages it installs are not cached.
       - name: Install Playwright Chromium
+        if: runner.os != 'Windows'
         run: npx playwright install --with-deps chromium
 
       - name: Lint
