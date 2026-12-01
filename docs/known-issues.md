@@ -282,6 +282,10 @@ Claude Code source (known limits, found while building it; none of them is a cra
 
 42. **Live Claude Code Suggestions and What-if are list-price estimates from the usage rows.** They used to show "Not available for live sessions yet."; they now render from per-agent totals (one agent per wire `source`, one row per model it ran). Cache tokens are priced as in the Bill (item 17), Auto is never suggested and there is no All Auto scenario there. The Suggestions honesty line says "Does not change Claude Code routing" on the live Claude Code session and on the Claude Code source before its first row (app.js `setClaudeCodeSource`); Demo, Cursor and history-loaded sessions keep the Cursor wording.
 
+43. **Demo token counts look too large for an 18-minute run.** The Demo story's token counts (the `demo-playbook.js` snapshots and the Demo History events) are much larger than a real session of that length would use. This is cosmetic: the Bill prices those counts correctly at the listed rates. Follow-up: scale the Demo counts to realistic sizes.
+
+44. **The Session Log is not in time order after a Claude Code catch-up.** In a hand check, Reviewer lines stamped 18:44 sat above Worker lines stamped 18:21. The likely cause is that the catch-up replays one agent's transcript after another and the Log keeps arrival order, but this is not yet confirmed. It does not come from the role labels. Follow-up: confirm the cause, then order the Log by timestamp.
+
 ## Verified as non-issues
 
 - **Focus is not lost when a drawer sheet closes.** `setViewMode` checks whether the

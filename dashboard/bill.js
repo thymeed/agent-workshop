@@ -45,6 +45,7 @@
       els[key + "Out"].textContent = m.formatTokens(b && b.out);
       els[key + "Cost"].textContent = m.formatMoney(costs[key]);
     });
+    syncLabels();
 
     var sessionTotal = costs.opus + costs.fable + costs.sonnet + costs.haiku;
     /* The same tokens (cache parts and long share included) priced at Opus rates. */
@@ -95,11 +96,30 @@
     researcher: "researcher"
   };
 
+  /* Claude Code shows the slot's card name on the Haiku sub-rows (explorer slot = researcher,
+     researcher slot = reviewer). Demo and Cursor keep the raw slot names. */
+  function subRowLabel(key) {
+    if (d.cardNames && d.cardNames()) {
+      return key === "explorer" ? "researcher" : "reviewer";
+    }
+    return ROW_LABEL[key];
+  }
+
+  /** Paint the Haiku sub-row names (and their In tips) for the current source. */
+  function syncLabels() {
+    if (!d || !d.billEls) return;
+    var els = d.billEls;
+    ["explorer", "researcher"].forEach(function (key) {
+      if (els[key + "Name"]) els[key + "Name"].textContent = subRowLabel(key);
+      if (els[key + "In"]) setInTip(els[key + "In"], key, usage()[key]);
+    });
+  }
+
   /** The In cell's tip: the three input parts, each counted once. */
   function setInTip(el, key, b) {
     if (!el || typeof el.setAttribute !== "function") return;
     var f = d.billMath.formatTokens;
-    el.setAttribute("data-tip", ROW_LABEL[key] + " input");
+    el.setAttribute("data-tip", subRowLabel(key) + " input");
     el.setAttribute(
       "data-tip-detail",
       "uncached " +
@@ -137,11 +157,14 @@
 
     var u = usage();
     m.addParts(u[model], parts);
-    if (role === "explorer" || role === "researcher") {
-      m.addParts(u[role], parts);
-    } else if (model === "haiku") {
-      /* Live may send model=haiku without a role. Attribute to explorer by default. */
-      m.addParts(u.explorer, parts);
+    /* Only Haiku rows feed the explorer/researcher sublines: a Reviewer on Opus is Opus only. */
+    if (model === "haiku") {
+      if (role === "explorer" || role === "researcher") {
+        m.addParts(u[role], parts);
+      } else {
+        /* Live may send model=haiku without a role. Attribute to explorer by default. */
+        m.addParts(u.explorer, parts);
+      }
     }
     render();
 
@@ -232,6 +255,7 @@
   window.WorkshopBill = {
     init: init,
     render: render,
+    syncLabels: syncLabels,
     addUsage: addUsage,
     setUsageSnapshot: setUsageSnapshot,
     replaceUsage: replaceUsage,

@@ -432,3 +432,65 @@ test("the log clock comes back: the next line is numbered as if the replay never
   mod.appendLog("worker", "three");
   assert.match(log.children.at(-1)._html, /00:03/, "the third line, not the second");
 });
+
+const CARD_LABEL = {
+  opus: "Lead",
+  advisor: "Planner",
+  worker: "Worker",
+  explorer: "Researcher",
+  researcher: "Reviewer"
+};
+
+test("Claude Code mode: the Session Log prints card names for the slot keys", () => {
+  const { mod, sessionLog } = load({ cardNames: () => true, roleLabel: CARD_LABEL });
+  mod.appendLog("parent", "lead msg");
+  mod.appendLog("explorer", "scout msg");
+  mod.appendLog("researcher", "review msg");
+  const lines = sessionLog.children.filter((c) => /log-line/.test(c.className));
+  assert.ok(lines[0].innerHTML.includes('<span class="role">Lead</span>'), "parent shows Lead");
+  assert.ok(
+    lines[1].innerHTML.includes('<span class="role">Researcher</span>'),
+    "explorer shows Researcher"
+  );
+  assert.ok(
+    lines[2].innerHTML.includes('<span class="role">Reviewer</span>'),
+    "researcher shows Reviewer"
+  );
+  assert.ok(lines[2].className.includes("role-researcher"), "CSS class keeps the slot key");
+  assert.ok(
+    !lines[2].innerHTML.includes('class="role">researcher<'),
+    "no raw slot key in Claude Code"
+  );
+});
+
+test("Demo and Cursor: the Session Log keeps the raw keys", () => {
+  const { mod, sessionLog } = load({ cardNames: () => false, roleLabel: CARD_LABEL });
+  mod.appendLog("parent", "lead msg");
+  mod.appendLog("explorer", "scout msg");
+  mod.appendLog("researcher", "review msg");
+  const lines = sessionLog.children.filter((c) => /log-line/.test(c.className));
+  assert.ok(lines[0].innerHTML.includes('<span class="role">parent</span>'));
+  assert.ok(lines[1].innerHTML.includes('<span class="role">explorer</span>'));
+  assert.ok(lines[2].innerHTML.includes('<span class="role">researcher</span>'));
+  assert.ok(!lines[2].innerHTML.includes("Reviewer"), "no card name outside Claude Code");
+});
+
+test("Activity column: card names in Claude Code, raw keys elsewhere, filter keeps the slot", () => {
+  const cc = load({ cardNames: () => true, roleLabel: CARD_LABEL });
+  cc.mod.append({ kind: "read", role: "researcher", path: "a.md" });
+  cc.mod.append({ kind: "read", role: "parent", path: "b.md" });
+  const ccRows = cc.activityRead.children.filter((c) => /activity-row/.test(c.className));
+  /* rows are newest first: the parent row was appended last */
+  assert.ok(ccRows[0].innerHTML.includes('<span class="role">Lead</span>'));
+  assert.ok(ccRows[1].innerHTML.includes('<span class="role">Reviewer</span>'));
+  cc.mod.setFilter("researcher");
+  const filtered = cc.activityRead.children.filter((c) => /activity-row/.test(c.className));
+  assert.equal(filtered.length, 1, "filter still matches the slot key");
+  assert.ok(filtered[0].innerHTML.includes('<span class="role">Reviewer</span>'));
+
+  const raw = load({ cardNames: () => false, roleLabel: CARD_LABEL });
+  raw.mod.append({ kind: "read", role: "researcher", path: "a.md" });
+  const rawRows = raw.activityRead.children.filter((c) => /activity-row/.test(c.className));
+  assert.ok(rawRows[0].innerHTML.includes('<span class="role">researcher</span>'));
+  assert.ok(!rawRows[0].innerHTML.includes("Reviewer"));
+});

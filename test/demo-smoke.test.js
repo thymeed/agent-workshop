@@ -301,6 +301,18 @@ async function smokeDemoFile(browser) {
   if (costAfter === "$0.00" && logCount === 0) {
     errors.push("Demo Play did not change session cost or log");
   }
+  // Demo keeps the raw slot keys in the Log and the Bill sub-row names (no card names)
+  const demoRoles = await page.$$eval("#sessionLog .log-line .role", (els) =>
+    els.map((e) => e.textContent)
+  );
+  if (!demoRoles.length) errors.push("Demo Log has no rows to check the role names on");
+  const cardRoles = demoRoles.filter((r) => /^(Lead|Planner|Worker|Researcher|Reviewer)$/.test(r));
+  if (cardRoles.length) errors.push("Demo Log shows card names: " + cardRoles.join(","));
+  const demoSub = await page.evaluate(() => [
+    document.getElementById("billExplorerName").textContent,
+    document.getElementById("billResearcherName").textContent
+  ]);
+  if (demoSub.join(",") !== "explorer,researcher") errors.push("Demo Bill: " + demoSub.join(","));
 
   // file:// Live should explain the default bridge URL (always :3847 from client BRIDGE)
   await page.click("#modeLive");
