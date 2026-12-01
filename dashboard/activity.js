@@ -29,6 +29,14 @@
     return "read";
   }
 
+  /* Claude Code shows the slot's card name (parent is the Lead). Demo and Cursor print the raw key. */
+  function roleText(role) {
+    if (!d.cardNames || !d.cardNames()) return role;
+    var slot = role === "parent" ? "opus" : role;
+    var labels = d.roleLabel || {};
+    return Object.prototype.hasOwnProperty.call(labels, slot) && labels[slot] ? labels[slot] : role;
+  }
+
   function pad2(n) {
     return (n < 10 ? "0" : "") + n;
   }
@@ -91,7 +99,7 @@
       d.escapeHtml(timeStr || clockLabel(seq - 1)) +
       "</span>" +
       '<span class="role">' +
-      d.escapeHtml(role) +
+      d.escapeHtml(roleText(role)) +
       "</span>" +
       '<span class="msg' +
       (msgClass ? " " + msgClass : "") +
@@ -122,7 +130,7 @@
         d.escapeHtml(a.t) +
         "</span>" +
         '<span class="role">' +
-        d.escapeHtml(a.role) +
+        d.escapeHtml(roleText(a.role)) +
         "</span>" +
         '<span class="body"><div class="path">' +
         d.escapeHtml(a.path) +

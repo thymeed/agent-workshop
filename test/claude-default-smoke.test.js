@@ -139,6 +139,23 @@ async function main() {
     const CURSOR = ["Opus", "Fable", "Sonnet", "Explore", "Research"];
     const got = await names();
     if (!same(got, CC)) errors.push("Claude Code labels: " + got.join(","));
+    // Log rows and Bill sub-rows print card names in Claude Code (raw keys stay in Demo and Cursor)
+    const logRoles = await page.$$eval("#sessionLog .log-line .role", (els) =>
+      els.map((e) => e.textContent)
+    );
+    if (!logRoles.length) errors.push("no Log rows to check the role names on");
+    const rawRoles = logRoles.filter((r) =>
+      ["parent", "advisor", "worker", "explorer", "researcher"].includes(r)
+    );
+    if (rawRoles.length) errors.push("Claude Code Log shows raw keys: " + rawRoles.join(","));
+    const subNames = () =>
+      page.evaluate(() => [
+        document.getElementById("billExplorerName").textContent,
+        document.getElementById("billResearcherName").textContent
+      ]);
+    const ccSub = await subNames();
+    if (!same(ccSub, ["researcher", "reviewer"]))
+      errors.push("Claude Code Bill: " + ccSub.join(","));
     await page.click("#sourceCursor", { force: true });
     await page.waitForFunction(
       () => document.getElementById("hudSourceValue").textContent === "Cursor",
@@ -147,6 +164,9 @@ async function main() {
     );
     const gotCursor = await names();
     if (!same(gotCursor, CURSOR)) errors.push("Cursor labels: " + gotCursor.join(","));
+    const cursorSub = await subNames();
+    if (!same(cursorSub, ["explorer", "researcher"]))
+      errors.push("Cursor Bill: " + cursorSub.join(","));
     await page.click("#sourceClaude", { force: true });
     await page.waitForFunction(
       () => document.getElementById("hudSourceValue").textContent === "Claude Code",

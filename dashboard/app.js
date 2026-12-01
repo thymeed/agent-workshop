@@ -77,6 +77,8 @@
     explorerIn: document.getElementById("billExplorerIn"),
     explorerOut: document.getElementById("billExplorerOut"),
     explorerCost: document.getElementById("billExplorerCost"),
+    explorerName: document.getElementById("billExplorerName"),
+    researcherName: document.getElementById("billResearcherName"),
     researcherIn: document.getElementById("billResearcherIn"),
     researcherOut: document.getElementById("billResearcherOut"),
     researcherCost: document.getElementById("billResearcherCost"),
@@ -1393,6 +1395,11 @@
     prefersReducedMotion: prefersReducedMotion
   };
 
+  /** Card names (Log, Activity, Bill sub-rows) show only in Live on Claude Code. */
+  function cardNamesOn() {
+    return mode === "live" && view.currentSource() === "claude-code";
+  }
+
   /** Live on Claude Code: the History drawer can replay a session without the History view. */
   function drawerReplayAvailable() {
     return mode === "live" && view.currentSource() === "claude-code";
@@ -1734,6 +1741,7 @@
   /** Role names follow the page: Claude Code labels only in Live on Claude Code. */
   function syncRoleProfile() {
     window.RoleProfiles.apply(window.RoleProfiles.profileFor(mode, view.currentSource()));
+    if (bill && typeof bill.syncLabels === "function") bill.syncLabels();
     // same moments (mode or source shown): the Insights honesty line names the source's router
     if (insightsPanel && typeof insightsPanel.setClaudeCodeSource === "function") {
       insightsPanel.setClaudeCodeSource(mode === "live" && view.currentSource() === "claude-code");
@@ -1847,6 +1855,7 @@
     },
     advisorCallsEl: advisorCallsEl,
     billMath: billMath,
+    cardNames: cardNamesOn,
     getMode: function () {
       return mode;
     },
@@ -2023,6 +2032,7 @@
     activityRun: activityRun,
     escapeHtml: escapeHtml,
     roleLabel: ROLE_LABEL,
+    cardNames: cardNamesOn,
     stepMs: STEP_MS,
     cap: ACTIVITY_CAP,
     getMode: function () {

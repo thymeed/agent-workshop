@@ -38,6 +38,8 @@ function load(overrides) {
     billEls[key + "Out"] = makeEl();
     billEls[key + "Cost"] = makeEl();
   }
+  billEls.explorerName = makeEl();
+  billEls.researcherName = makeEl();
   for (const key of [
     "sessionTotal",
     "allOpus",
@@ -61,7 +63,7 @@ function load(overrides) {
   assert.ok(mod, "bill.js must expose window.WorkshopBill");
 
   const state = { calls: 0, subs: 0, liveSubs: {}, usage: billMath.emptyUsage() };
-  const seen = { sparks: [], tokens: [], subs: [], mode: "demo", cards: null };
+  const seen = { sparks: [], tokens: [], subs: [], mode: "demo", cards: null, cardNames: false };
 
   const deps = Object.assign(
     {
@@ -76,6 +78,7 @@ function load(overrides) {
       advisorCallsEl: makeEl(),
       billMath,
       getMode: () => seen.mode,
+      cardNames: () => seen.cardNames,
       cards: () => seen.cards,
       tipSpark: (role) => seen.sparks.push(role)
     },
@@ -501,4 +504,88 @@ test("setUsageSnapshot: the Haiku row takes an explorer's long share", () => {
   /* priced at the long rates: 150000 x 0.50 + 1000 x 2.50 per 1M = 0.0775 */
   const cost = t.billMath.sessionCostTotal(t.state.usage);
   assert.ok(Math.abs(cost - 0.0775) < 1e-12, String(cost));
+});
+
+test("a Reviewer row on Opus counts on the Opus row only", () => {
+  const t = load();
+  t.mod.addUsage({ model: "opus", role: "researcher", in: 1000, out: 100 });
+  assert.equal(t.state.usage.opus.in, 1000, "billed as Opus");
+  assert.equal(t.state.usage.researcher.in, 0, "not on the Haiku researcher subline");
+  assert.equal(t.state.usage.haiku.in, 0, "no Haiku tokens");
+  const ref = load();
+  ref.mod.addUsage({ model: "opus", role: "parent", in: 1000, out: 100 });
+  assert.equal(
+    t.billMath.sessionCostTotal(t.state.usage),
+    ref.billMath.sessionCostTotal(ref.state.usage),
+    "session total is the same as an Opus row"
+  );
+});
+
+test("a researcher row on Haiku still lands on the researcher subline", () => {
+  const t = load();
+  t.mod.addUsage({ model: "haiku", role: "researcher", in: 5, out: 1 });
+  assert.equal(t.state.usage.researcher.in, 5);
+  assert.equal(t.state.usage.haiku.in, 5);
+  const ref = load();
+  ref.mod.addUsage({ model: "haiku", role: "explorer", in: 5, out: 1 });
+  assert.equal(
+    t.billMath.sessionCostTotal(t.state.usage),
+    ref.billMath.sessionCostTotal(ref.state.usage),
+    "session total unchanged"
+  );
+});
+
+test("a roleless haiku row still lands on explorer, not researcher", () => {
+  const t = load();
+  t.mod.addUsage({ model: "haiku", in: 7, out: 3 });
+  assert.equal(t.state.usage.explorer.in, 7);
+  assert.equal(t.state.usage.researcher.in, 0);
+  assert.equal(t.state.usage.haiku.in, 7);
+});
+
+test("an explorer row on Opus is not a Haiku subline either", () => {
+  const t = load();
+  t.mod.addUsage({ model: "opus", role: "explorer", in: 40, out: 4 });
+  assert.equal(t.state.usage.explorer.in, 0);
+  assert.equal(t.state.usage.haiku.in, 0);
+  assert.equal(t.state.usage.opus.in, 40);
+});
+
+test("a Reviewer row on Opus survives snapshot, restore and setUsageSnapshot", () => {
+  const t = load();
+  t.mod.addUsage({ model: "opus", role: "researcher", in: 1000, out: 100 });
+  const snap = t.mod.snapshot();
+  t.mod.resetUsage();
+  t.mod.restore(snap);
+  assert.equal(t.state.usage.opus.in, 1000, "restore keeps the Opus row");
+  assert.equal(t.state.usage.researcher.in, 0, "restore keeps the subline at zero");
+  assert.equal(t.state.usage.haiku.in, 0);
+  t.mod.setUsageSnapshot(snap.usage);
+  assert.equal(t.state.usage.haiku.in, 0, "setUsageSnapshot does not lift Haiku from the Opus row");
+  assert.equal(t.state.usage.opus.in, 1000);
+});
+
+test("sub-row names follow the source: Claude Code researcher/reviewer, else explorer/researcher", () => {
+  const t = load();
+  t.seen.cardNames = true;
+  t.mod.render();
+  assert.equal(t.billEls.explorerName.textContent, "researcher");
+  assert.equal(t.billEls.researcherName.textContent, "reviewer");
+  assert.equal(t.billEls.explorerIn.attrs["data-tip"], "researcher input");
+  assert.equal(t.billEls.researcherIn.attrs["data-tip"], "reviewer input");
+  t.seen.cardNames = false;
+  t.mod.syncLabels();
+  assert.equal(t.billEls.explorerName.textContent, "explorer");
+  assert.equal(t.billEls.researcherName.textContent, "researcher");
+  assert.equal(t.billEls.explorerIn.attrs["data-tip"], "explorer input");
+  assert.equal(t.billEls.researcherIn.attrs["data-tip"], "researcher input");
+});
+
+test("syncLabels tolerates a page without the sub-row name cells", () => {
+  const t = load();
+  delete t.billEls.explorerName;
+  delete t.billEls.researcherName;
+  t.seen.cardNames = true;
+  assert.doesNotThrow(() => t.mod.syncLabels());
+  assert.equal(t.billEls.explorerIn.attrs["data-tip"], "researcher input");
 });
