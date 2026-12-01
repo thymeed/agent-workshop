@@ -80,7 +80,8 @@
       fastestAgent: null,
       fastestMs: null,
       roleTokens: {},
-      roleActiveStarted: {}
+      roleActiveStarted: {},
+      subsPeak: 0
     };
   }
 
@@ -779,14 +780,21 @@
     renderDailyStats();
   }
 
-  /** Demo-only: bump runs when subagent count rises (Live uses recordLiveSession). */
+  /**
+   * Live: counts subagents into Runs as a sum across a /clear (a drop to zero starts a new count).
+   * Backfill subs (catch-up or already-seen rows) are excluded.
+   */
   function syncLiveSubs(subs) {
     if (dailyMode !== "live" || replaying) return;
     var n = Math.max(0, Number(subs) || 0);
-    if (n === 0) backfillSubs = 0;
+    if (n === 0) {
+      backfillSubs = 0;
+      dayStats.subsPeak = 0; // a drop to zero (a /clear) starts a new count of subagents
+    }
     n = Math.max(0, n - backfillSubs);
-    if (n > dayStats.runs) {
-      dayStats.runs = n;
+    if (n > dayStats.subsPeak) {
+      dayStats.runs += n - dayStats.subsPeak;
+      dayStats.subsPeak = n;
       renderDailyStats();
     }
   }

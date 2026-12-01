@@ -34,6 +34,7 @@ const PARALLEL = [
   "test/silent-backfill-smoke.test.js",
   "test/insights-live-smoke.test.js",
   "test/live-gates-smoke.test.js",
+  "test/live-subs-clear-smoke.test.js",
   "test/active-finish-smoke.test.js",
   "test/explicit-cursor-smoke.test.js",
   "test/insights-smoke.test.js",
