@@ -137,7 +137,7 @@
       {
         "id": "actual",
         "label": "As run",
-        "cost": 1.036
+        "cost": 1.24
       },
       {
         "id": "all-auto",
@@ -147,17 +147,17 @@
       {
         "id": "all-haiku",
         "label": "All Haiku",
-        "cost": 0.07225
+        "cost": 0.27625
       },
       {
         "id": "cheap-children",
         "label": "Lead as run (Opus) · children Haiku",
-        "cost": 0.42325
+        "cost": 0.62725
       },
       {
         "id": "suggested",
         "label": "Apply suggestions",
-        "cost": 0.48395000000000005
+        "cost": 0.6879499999999998
       }
     ]
   }

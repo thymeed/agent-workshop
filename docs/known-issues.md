@@ -230,7 +230,7 @@ Claude Code source (known limits, found while building it; none of them is a cra
 
 16. **Claude error rows play the error sound only for failed, error and killed.** A finished subagent whose notification status is `failed`, `error` or `killed` is marked `failed` by the wire, shows as an error line and plays the error sound once, live only (never during the silent catch-up, a History replay or the SSE backlog). `stopped`, `cancelled` and `canceled` rows are still error rows and alerts but stay silent. Cursor live rows are unchanged: they never play it. The notification is the only source of Claude error rows, so a failure of the parent session itself has no row and no sound.
 
-17. **Cache tokens are ignored by the usage read in `dashboard/app.js`.** The Bill prices input and output only.
+17. **Cache writes are priced at the 5-minute rate.** Prompt-cache tokens are counted and priced in the Bill, the Daily bench, the HUD and Insights (`dashboard/bill-math.js` `bucketCost`, rates from Anthropic's pricing page): IN is uncached + cache read + cache write. The parser keeps only the cache-write total, not its 5-minute / 1-hour split, so every write is priced at the 5-minute rate and 1-hour writes are under-priced. Haiku's long tier (prompt over 100,000 tokens) is decided per request from the row's `promptTokens`. That size is a running maximum: the parser sends rows as it reads them, so a row sent before the request's input grew (same message.id) keeps the smaller size it had then, and its few tokens can be priced at the standard tier. Real lines usually repeat the same input.
 
 18. **`GET /api/status` has no `replaying` flag.** A client cannot tell from status alone that a replay is in progress.
 
@@ -280,7 +280,7 @@ Claude Code source (known limits, found while building it; none of them is a cra
 
 41. **A crate in flight when a Claude Code replay starts does not come back.** Leaving the replay restores the stationary state (characters, active roles, calls, Bill, log, cards; today's counters are frozen during the replay, not restored) but not the transient crates, route tokens or sparks that the replay's own reset clears. One that was mid-flight is gone for good; the reset at the start would have removed it anyway.
 
-42. **Live Claude Code Suggestions and What-if are list-price estimates from the usage rows.** They used to show "Not available for live sessions yet."; they now render from per-agent totals (one agent per wire `source`, one row per model it ran). Cache tokens are not priced (as in the Bill, item 17), Auto is never suggested and there is no All Auto scenario there. The Suggestions honesty line says "Does not change Claude Code routing" on the live Claude Code session and on the Claude Code source before its first row (app.js `setClaudeCodeSource`); Demo, Cursor and history-loaded sessions keep the Cursor wording.
+42. **Live Claude Code Suggestions and What-if are list-price estimates from the usage rows.** They used to show "Not available for live sessions yet."; they now render from per-agent totals (one agent per wire `source`, one row per model it ran). Cache tokens are priced as in the Bill (item 17), Auto is never suggested and there is no All Auto scenario there. The Suggestions honesty line says "Does not change Claude Code routing" on the live Claude Code session and on the Claude Code source before its first row (app.js `setClaudeCodeSource`); Demo, Cursor and history-loaded sessions keep the Cursor wording.
 
 ## Verified as non-issues
 

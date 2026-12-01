@@ -491,7 +491,8 @@ test("SYNTHETIC: token counts are floored to whole numbers; negative, NaN and te
     in: 1,
     out: 2,
     cacheRead: 0,
-    cacheWrite: 0
+    cacheWrite: 0,
+    promptTokens: 1
   });
   // 0.9 floors to 0: nothing to count
   assert.equal(
@@ -1213,4 +1214,54 @@ test("SYNTHETIC: notice ids must look like ids; subagent_type is capped; modelRa
   assert.ok(long.message.length < 80 && !long.message.includes("x".repeat(60)));
   assert.equal(call({ subagent_type: "Explore", model: "gpt-9-SECRET" }).modelRaw, null);
   assert.equal(call({ subagent_type: "Explore", model: "sonnet" }).modelRaw, "sonnet");
+});
+
+test("SYNTHETIC: every usage row of one request carries the request's promptTokens", () => {
+  const state = P.createState();
+  const rows = [];
+  /* one message.id over three lines: the first holds the whole prompt
+     (10 + 95000 + 5000 = 100010), the later ones only add output */
+  for (const out of [5, 200, 900]) {
+    rows.push(
+      ...P.parseLine(asst("m-long", "claude-haiku-5-5", u(10, out, 95000, 5000), text), state)
+    );
+  }
+  const usage = rows.filter((r) => r.usage).map((r) => r.usage);
+  assert.equal(usage.length, 3);
+  assert.deepEqual(
+    usage.map((x) => [x.in, x.cacheRead, x.cacheWrite, x.out, x.promptTokens]),
+    [
+      [10, 95000, 5000, 5, 100010],
+      [0, 0, 0, 195, 100010],
+      [0, 0, 0, 700, 100010]
+    ]
+  );
+  /* a second request is sized on its own */
+  const other = P.parseLine(asst("m-short", "claude-haiku-5-5", u(7, 1, 3, 0), text), state);
+  assert.equal(other[0].usage.promptTokens, 10);
+  /* the per-model totals are unchanged by the new field */
+  assert.deepEqual(P.usageTotals(state).haiku, {
+    in: 17,
+    out: 901,
+    cacheRead: 95003,
+    cacheWrite: 5000
+  });
+});
+
+test("SYNTHETIC: promptTokens is the running maximum of the request, never the current line", () => {
+  const state = P.createState();
+  const rows = [];
+  /* one message.id: input grows on line 2, line 3 is a partial line with no cache counts,
+     line 4 repeats the full prompt with more output */
+  for (const usage of [u(10, 1), u(10, 2, 200000), u(10, 3), u(10, 9, 200000)]) {
+    rows.push(...P.parseLine(asst("m-grow", "claude-haiku-5-5", usage, text), state));
+  }
+  const usage = rows.filter((r) => r.usage).map((r) => r.usage);
+  assert.deepEqual(
+    usage.map((x) => x.promptTokens),
+    [10, 200010, 200010, 200010],
+    "a partial later line keeps the request's largest prompt"
+  );
+  /* the partial line's output belongs to a long-tier request */
+  assert.ok(usage[2].promptTokens > 100000);
 });

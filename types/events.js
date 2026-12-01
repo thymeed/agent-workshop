@@ -54,13 +54,16 @@
  */
 
 /**
- * Token usage for one event or aggregate.
+ * Token usage for one event (the wire's `usage`). Cursor rows carry in/out only.
  * @typedef {object} TokenUsage
- * @property {number} inputTokens
- * @property {number} outputTokens
- * @property {number} [cacheReadTokens]
- * @property {number} [cacheWriteTokens]
- * @property {string} [model]
+ * @property {string} model Model family (opus | fable | sonnet | haiku, or raw).
+ * @property {string} role
+ * @property {number} in Uncached input tokens.
+ * @property {number} out Output tokens.
+ * @property {number} [cacheRead] Cache-read input tokens (Claude Code).
+ * @property {number} [cacheWrite] Cache-write input tokens (Claude Code).
+ * @property {number} [promptTokens] The whole request's prompt (in + cacheRead + cacheWrite),
+ *   the same on every row of one request; decides the Haiku long tier (Claude Code).
  */
 
 /**

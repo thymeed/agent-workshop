@@ -119,7 +119,8 @@ test("usage passes through with tokens and the role as a slot", () => {
     in: 11,
     out: 22,
     cacheRead: 33,
-    cacheWrite: 0
+    cacheWrite: 0,
+    promptTokens: 44
   });
 });
 
@@ -543,4 +544,32 @@ test("free text hides ~/, forward-slash UNC and any rooted folder path", () => {
     message: "delegates · ~/alice/x"
   });
   assert.equal(ev.message, "delegates · [path]");
+});
+
+test("usage rows forward promptTokens; every row of one request carries the same size", () => {
+  const big = {
+    input_tokens: 10,
+    output_tokens: 5,
+    cache_read_input_tokens: 95000,
+    cache_creation_input_tokens: 5000
+  };
+  const { rows } = parseAll([
+    L.assistant([{ type: "text", text: "x" }], { id: "msg_long", usage: big }),
+    L.assistant([{ type: "text", text: "x" }], {
+      id: "msg_long",
+      usage: Object.assign({}, big, { output_tokens: 700 })
+    })
+  ]);
+  const evs = rows.filter((r) => r.usage).map(W.eventFromRow);
+  assert.equal(evs.length, 2);
+  assert.deepEqual(
+    evs.map((e) => [e.usage.out, e.usage.promptTokens]),
+    [
+      [5, 100010],
+      [695, 100010]
+    ]
+  );
+  /* a row without promptTokens (an older producer) forwards 0, never NaN */
+  const ev = W.eventFromRow({ role: "parent", usage: { model: "opus", in: 1, out: 1 } });
+  assert.equal(ev.usage.promptTokens, 0);
 });

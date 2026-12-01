@@ -35,30 +35,33 @@
     var u = usage();
     var m = d.billMath;
     var els = d.billEls;
-    var costs = {
-      opus: m.modelCost("opus", u.opus.in, u.opus.out),
-      fable: m.modelCost("fable", u.fable.in, u.fable.out),
-      sonnet: m.modelCost("sonnet", u.sonnet.in, u.sonnet.out),
-      haiku: m.modelCost("haiku", u.haiku.in, u.haiku.out),
-      explorer: m.modelCost("haiku", u.explorer.in, u.explorer.out),
-      researcher: m.modelCost("haiku", u.researcher.in, u.researcher.out)
-    };
-
+    var costs = {};
     ["opus", "fable", "sonnet", "haiku", "explorer", "researcher"].forEach(function (key) {
-      els[key + "In"].textContent = m.formatTokens(u[key].in);
-      els[key + "Out"].textContent = m.formatTokens(u[key].out);
+      var b = u[key];
+      costs[key] = m.bucketCost(m.rateKeyFor(key), b);
+      /* IN = uncached + cache read + cache write; the tip lists the three parts. */
+      els[key + "In"].textContent = m.formatTokens(m.bucketInput(b));
+      setInTip(els[key + "In"], key, b);
+      els[key + "Out"].textContent = m.formatTokens(b && b.out);
       els[key + "Cost"].textContent = m.formatMoney(costs[key]);
     });
 
     var sessionTotal = costs.opus + costs.fable + costs.sonnet + costs.haiku;
-    var totalIn = u.opus.in + u.fable.in + u.sonnet.in + u.haiku.in;
-    var totalOut = u.opus.out + u.fable.out + u.sonnet.out + u.haiku.out;
-    var allOpus = m.modelCost("opus", totalIn, totalOut);
+    /* The same tokens (cache parts and long share included) priced at Opus rates. */
+    var everything = m.emptyBucket();
+    ["opus", "fable", "sonnet", "haiku"].forEach(function (key) {
+      m.addParts(everything, u[key]);
+    });
+    var allOpus = m.bucketCost("opus", everything);
 
     els.sessionTotal.textContent = m.formatMoney(sessionTotal);
     els.allOpus.textContent = m.formatMoney(allOpus);
     if (d.hud.sessionCost) d.hud.sessionCost.textContent = m.formatMoney(sessionTotal);
-    if (d.hud.tokens) d.hud.tokens.textContent = m.formatTokens(u.haiku.in + u.haiku.out);
+    if (d.hud.tokens) {
+      d.hud.tokens.textContent = m.formatTokens(
+        m.bucketInput(u.haiku) + ((u.haiku && u.haiku.out) || 0)
+      );
+    }
 
     if (sessionTotal > 0 && allOpus > sessionTotal) {
       var mult = allOpus / Math.max(sessionTotal, 0.0001);
@@ -83,6 +86,31 @@
     setShare(els.shareHaiku, costs.haiku);
   }
 
+  var ROW_LABEL = {
+    opus: "Opus",
+    fable: "Fable",
+    sonnet: "Sonnet",
+    haiku: "Haiku",
+    explorer: "explorer",
+    researcher: "researcher"
+  };
+
+  /** The In cell's tip: the three input parts, each counted once. */
+  function setInTip(el, key, b) {
+    if (!el || typeof el.setAttribute !== "function") return;
+    var f = d.billMath.formatTokens;
+    el.setAttribute("data-tip", ROW_LABEL[key] + " input");
+    el.setAttribute(
+      "data-tip-detail",
+      "uncached " +
+        f(b && b.in) +
+        " · cache read " +
+        f(b && b.cacheRead) +
+        " · cache write " +
+        f(b && b.cacheWrite)
+    );
+  }
+
   /** Which station's spark an incoming usage row belongs to. */
   function sparkRoleFor(role, model) {
     if (role === "advisor" || role === "fable") return "advisor";
@@ -102,20 +130,18 @@
     var m = d.billMath;
     var role = String(usageRow.role || "").toLowerCase();
     var model = m.normalizeModel(usageRow.model, role);
-    var inn = Math.max(0, Number(usageRow.in) || 0);
-    var out = Math.max(0, Number(usageRow.out) || 0);
-    if (!inn && !out) return;
+    /* Clean parts: uncached in, out, cache read, cache write, and the row's long-prompt flag. */
+    var parts = m.usageParts(usageRow);
+    var tokens = parts.in + parts.cacheRead + parts.cacheWrite + parts.out;
+    if (!tokens) return;
 
     var u = usage();
-    u[model].in += inn;
-    u[model].out += out;
+    m.addParts(u[model], parts);
     if (role === "explorer" || role === "researcher") {
-      u[role].in += inn;
-      u[role].out += out;
+      m.addParts(u[role], parts);
     } else if (model === "haiku") {
       /* Live may send model=haiku without a role. Attribute to explorer by default. */
-      u.explorer.in += inn;
-      u.explorer.out += out;
+      m.addParts(u.explorer, parts);
     }
     render();
 
@@ -123,7 +149,7 @@
     d.tipSpark(spark);
     if (opts.skipDaily) return;
     if (d.getMode() === "live" && d.cards() && typeof d.cards().addTokens === "function") {
-      d.cards().addTokens(inn + out, spark);
+      d.cards().addTokens(tokens, spark);
     } else {
       syncDailyStats();
     }
@@ -140,14 +166,17 @@
     }
     m.MODEL_KEYS.forEach(function (key) {
       if (!snap[key]) return;
-      u[key].in = Math.max(0, Number(snap[key].in) || 0);
-      u[key].out = Math.max(0, Number(snap[key].out) || 0);
+      m.addParts(u[key], snap[key]);
     });
-    /* The Haiku row is the max of its explorer/researcher sublines and any explicit haiku. */
-    var subIn = u.explorer.in + u.researcher.in;
-    var subOut = u.explorer.out + u.researcher.out;
-    if (subIn > u.haiku.in) u.haiku.in = subIn;
-    if (subOut > u.haiku.out) u.haiku.out = subOut;
+    /* The Haiku row is the max of its explorer/researcher sublines and any explicit haiku,
+       part by part (long share included). */
+    var subs = m.emptyBucket();
+    m.addParts(subs, u.explorer);
+    m.addParts(subs, u.researcher);
+    ["in", "out", "cacheRead", "cacheWrite"].forEach(function (part) {
+      if (subs[part] > u.haiku[part]) u.haiku[part] = subs[part];
+      if (subs.long[part] > u.haiku.long[part]) u.haiku.long[part] = subs.long[part];
+    });
     render();
     if (sparkRole) d.tipSpark(sparkRole);
     syncDailyStats();
