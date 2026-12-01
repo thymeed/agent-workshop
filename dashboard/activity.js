@@ -67,18 +67,28 @@
     if (!item) return;
     var role = item.role || "parent";
     var kind = activityKindBucket(item.kind);
-    var path = item.path || (kind === "run" ? "command" : "n/a");
+    /* A run with no path shows its description (Claude Code Bash) as the main line, once. */
+    var detailIsMain = !item.path && kind === "run" && !!item.detail;
+    var path = item.path || (kind === "run" ? item.detail || "command" : "n/a");
     var entry = {
       kind: kind,
       role: role,
       path: path,
-      detail: item.detail || "",
+      detail: detailIsMain ? "" : item.detail || "",
       t: timeStr || clockLabel(seq)
     };
     items.unshift(entry);
-    if (items.length > (d.cap || 40)) items.length = d.cap || 40;
+    /* Cap per column: a burst of reads never pushes commands or edits out. */
+    var cap = d.cap || 40;
+    var inBucket = 0;
+    items = items.filter(function (a) {
+      if (a.kind !== kind) return true;
+      inBucket += 1;
+      return inBucket <= cap;
+    });
+    /* The privacy chip scores real paths only, never a description shown in their place. */
     if (typeof d.noteSensitivePath === "function") {
-      d.noteSensitivePath(role === "parent" ? "opus" : role, path);
+      d.noteSensitivePath(role === "parent" ? "opus" : role, item.path || "");
     }
     render();
     if (typeof d.spawnCrate === "function") d.spawnCrate(entry);
