@@ -904,6 +904,13 @@
     return out;
   }
 
+  /* Non-Lead cards a finish row ("done" or "error" status) names; [] for every other row. */
+  function finishedCards(ev, explicit) {
+    if (!ev || ev.kind !== "status") return [];
+    if (ev.type !== "done" && ev.type !== "error") return [];
+    return nonOpusCards(explicit);
+  }
+
   function touchStickyActive(stick) {
     var now = Date.now();
     pruneStickyActive(now);
@@ -1165,6 +1172,19 @@
 
     var explicit = Array.isArray(ev.active) ? ev.active : null;
     var active = explicit && explicit.length ? explicit.slice() : [cardRole];
+    /* A finish row names the card that finished: that card leaves ACTIVE now and its sticky
+       window ends (the row itself would otherwise re-arm it). Empty set: nothing lit, no fallback. */
+    var finished = finishedCards(ev, explicit);
+    if (finished.length) {
+      active = active.filter(function (card) {
+        return finished.indexOf(card) < 0;
+      });
+      if (!isReplay) {
+        finished.forEach(function (card) {
+          delete stickyActive[card];
+        });
+      }
+    }
     if (!isReplay) rememberLiveFocus(explicit, active);
     setActive(isReplay ? active : mergeStickyActive(active), {
       skipTiming: skipTiming

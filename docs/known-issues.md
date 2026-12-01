@@ -286,6 +286,8 @@ Claude Code source (known limits, found while building it; none of them is a cra
 
 44. **The Session Log is not in time order after a Claude Code catch-up.** In a hand check, Reviewer lines stamped 18:44 sat above Worker lines stamped 18:21. The likely cause is that the catch-up replays one agent's transcript after another and the Log keeps arrival order, but this is not yet confirmed. It does not come from the role labels. Follow-up: confirm the cause, then order the Log by timestamp.
 
+45. **On the Cursor source, a finished card stays ACTIVE after its finish.** In Live it can stay lit for up to 14 s; in History replay, until the next row. The Claude Code source clears a card from ACTIVE on its finish or error row. Cursor does not, for two reasons. In Live, the terminal event the bridge sends to the page has no `type` (`live-bridge.js` `handleTerminalLine` sets it only on the history record), and no page event is sent at all when the terminal has no `reason`. In History replay, `replay-stage.js` maps `done`/`error` to rows with `replayDone`/`replayError` but no `type`. Follow-up: for Live, a bridge change that sends `type` on every terminal event; for History, the page could treat `replayDone`/`replayError` rows as finishes.
+
 ## Verified as non-issues
 
 - **Focus is not lost when a drawer sheet closes.** `setViewMode` checks whether the
