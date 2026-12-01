@@ -3,7 +3,8 @@
  * exposes __cursorAgentsDashTest on every origin) with wire-shaped status rows:
  *  - a finish row (type "done" or "error") for a station card removes that card from the HUD
  *    ACTIVE chip and the card's `active` class at once, while another card still running stays lit;
- *  - a "turn" row (unknown status, or any non-finish row) leaves its card lit;
+ *  - a "turn" row (unknown status, or any non-finish row) leaves its card lit, and so does a
+ *    row of another kind even when its type is "done";
  *  - a finish row that empties the set leaves nothing lit (the finished card is not re-lit).
  * No timing is asserted: state is checked right after each row is applied. Browser profile and
  * TEMP live under .scratch/test-tmp (never system temp).
@@ -118,6 +119,15 @@ async function main() {
       ]);
       expectSame("after worker turn lit", steps[1].lit, [WORKER]);
       expectSame("after worker turn hud", steps[1].hud, label.worker);
+    });
+    await check("worker message row typed done keeps the worker lit", async () => {
+      /* Only a status row is a finish row: any other kind keeps its card lit whatever its type. */
+      const { steps, label } = await runRows(context, [
+        row(WORKER, "turn", "worker start"),
+        { role: WORKER, kind: "message", type: "done", active: [WORKER], message: "worker said" }
+      ]);
+      expectSame("after worker message row lit", steps[1].lit, [WORKER]);
+      expectSame("after worker message row hud", steps[1].hud, label.worker);
     });
     await check("replay worker done row clears the replayed worker", async () => {
       const { steps } = await runRows(context, [
