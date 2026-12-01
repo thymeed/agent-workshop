@@ -296,21 +296,22 @@ async function main() {
       C.syncLiveSubs(0); // zero subs: the absorbed count resets
       const r = runsNow();
       C.absorbBackfillSub();
-      C.syncLiveSubs(r + 2); // r + 2 subs, one of them catch-up
+      C.syncLiveSubs(3); // three subs, one of them catch-up: two count
       out.oneAbsorbed = runsNow() - r;
-      C.syncLiveSubs(0);
-      C.syncLiveSubs(r + 2); // after the reset nothing is absorbed
-      out.afterReset = runsNow() - r;
+      C.syncLiveSubs(0); // a /clear: the count starts over
+      const r2 = runsNow();
+      C.syncLiveSubs(2); // two subs after the reset, none absorbed: both count
+      out.afterReset = runsNow() - r2;
       C.reset({}); // a new day: Runs 0
       for (let i = 0; i < 5; i++) C.absorbBackfillSub();
       C.syncLiveSubs(1);
       out.manyAbsorbed = runsNow();
       return out;
     });
-    if (direct.oneAbsorbed !== 1)
-      fail("(8) absorbBackfillSub took " + (2 - direct.oneAbsorbed) + " subs, want 1");
+    if (direct.oneAbsorbed !== 2)
+      fail("(8) three subs with one absorbed counted " + direct.oneAbsorbed + ", want 2");
     if (direct.afterReset !== 2)
-      fail("(8) the absorbed count did not reset at zero subs: " + direct.afterReset);
+      fail("(8) two subs after a reset counted " + direct.afterReset + ", want 2");
     if (!(direct.manyAbsorbed >= 0)) fail("(8) Runs went below zero: " + direct.manyAbsorbed);
 
     // ---- (7) who owns the stage on Live Claude Code ----

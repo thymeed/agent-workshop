@@ -1212,8 +1212,13 @@
       var key = role + ":" + (ev.source || "");
       if (!state.liveSubs[key] && role !== "parent" && role !== "advisor") {
         state.liveSubs[key] = true;
-        /* A Claude Code catch-up subagent shows in subs but is not one of today's runs (as its tokens). */
-        if (bridgeReplay && AgentCards && typeof AgentCards.absorbBackfillSub === "function") {
+        /* A Claude Code catch-up subagent shows in subs but is not one of today's runs (as its tokens).
+           A row already seen (a Reconnect or project pick resends the SSE backlog) is catch-up too. */
+        if (
+          (bridgeReplay || alreadySeen) &&
+          AgentCards &&
+          typeof AgentCards.absorbBackfillSub === "function"
+        ) {
           AgentCards.absorbBackfillSub();
         }
         setSubs(Object.keys(state.liveSubs).length);
