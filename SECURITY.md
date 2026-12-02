@@ -34,6 +34,9 @@ server component, no telemetry, and no outbound network calls.
 - **Secrets are redacted before write.** The local event log runs strings through
   pattern matching for API keys, tokens, passwords, bearer headers, and private key
   blocks before persisting.
+- **Cursor command text is redacted before display.** A Shell or AwaitShell command
+  shown in a Live row or the Session Log goes through the same redactor first, then is
+  cut to 80 characters. The check is best effort.
 - **Event log is local and short-lived.** It lives in the OS app-data profile, never
   the repository, is mode `0o600` in a `0o700` directory on POSIX, and entries older
   than 30 days are pruned on start.
@@ -51,7 +54,8 @@ These are deliberate and known, not defects:
   and origin checks defend against _other websites_, not against local code. Do not
   run the bridge on a shared or untrusted machine.
 - **Redaction is best-effort.** It matches known credential shapes. A secret in an
-  unrecognized format can still be written to the local event log.
+  unrecognized format can still be written to the local event log, and it can still
+  show in a Cursor Shell command row.
 - **Builds are unsigned.** No code-signing certificate is configured, so Windows
   and macOS will warn on first launch. Verify the artifact hash if that matters to
   you.
