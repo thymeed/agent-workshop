@@ -51,7 +51,11 @@ async function runRows(context, rows) {
     }
     const label = await page.evaluate(() => {
       const h = window.__cursorAgentsDashTest;
-      return { worker: h.ROLE_LABEL.worker, researcher: h.ROLE_LABEL.researcher };
+      return {
+        opus: h.ROLE_LABEL.opus,
+        worker: h.ROLE_LABEL.worker,
+        researcher: h.ROLE_LABEL.researcher
+      };
     });
     if (errors.length) throw new Error("page errors: " + errors.join(" | "));
     return { steps, label };
@@ -128,6 +132,47 @@ async function main() {
       ]);
       expectSame("after worker message row lit", steps[1].lit, [WORKER]);
       expectSame("after worker message row hud", steps[1].hud, label.worker);
+    });
+    await check(
+      "status row with an empty active list lights no card (Lead after a reset)",
+      async () => {
+        /* The bridge sends active: [] on its reset and "bridge online" rows: nothing lights, no fallback. */
+        const { steps } = await runRows(context, [
+          {
+            role: "parent",
+            kind: "status",
+            type: "turn",
+            active: ["opus"],
+            message: "parent start"
+          },
+          { role: "parent", kind: "status", type: "turn", active: [], message: "bridge online" }
+        ]);
+        expectSame("after parent turn lit", steps[0].lit, ["opus"]);
+        expectSame("after empty active lit", steps[1].lit, []);
+      }
+    );
+    await check(
+      "status row with an empty active list shows n/a in the HUD ACTIVE chip",
+      async () => {
+        const { steps } = await runRows(context, [
+          {
+            role: "parent",
+            kind: "status",
+            type: "turn",
+            active: ["opus"],
+            message: "parent start"
+          },
+          { role: "parent", kind: "status", type: "turn", active: [], message: "bridge online" }
+        ]);
+        expectSame("after empty active hud", steps[1].hud, "n/a");
+      }
+    );
+    await check("status row with no active field falls back to its role card (Lead)", async () => {
+      const { steps, label } = await runRows(context, [
+        { role: "parent", kind: "status", type: "turn", message: "parent start" }
+      ]);
+      expectSame("after parent row without active lit", steps[0].lit, ["opus"]);
+      expectSame("after parent row without active hud", steps[0].hud, label.opus);
     });
     await check("replay worker done row clears the replayed worker", async () => {
       const { steps } = await runRows(context, [

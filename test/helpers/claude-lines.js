@@ -70,6 +70,63 @@ const userTurn = (text, sessionId) =>
     message: { role: "user", content: text }
   });
 
+/** Real post-/clear shapes (structure only): the local-command caveat, the /clear command, its stdout. */
+const localCommandCaveat = () =>
+  line({
+    type: "user",
+    isMeta: true,
+    sessionId: SESSION,
+    timestamp: stamp(),
+    message: { role: "user", content: "<local-command-caveat>local command</local-command-caveat>" }
+  });
+
+const clearCommand = () =>
+  line({
+    type: "user",
+    sessionId: SESSION,
+    timestamp: stamp(),
+    message: {
+      role: "user",
+      content:
+        "<command-name>/clear</command-name>\n    <command-message>clear</command-message>\n    <command-args></command-args>"
+    }
+  });
+
+const localCommandStdout = () =>
+  line({
+    type: "system",
+    subtype: "local_command",
+    sessionId: SESSION,
+    timestamp: stamp(),
+    content: "<local-command-stdout>local command</local-command-stdout>"
+  });
+
+/** A custom command (/checkpoint) as it is written: the command line, then its instructions. */
+const customCommand = (name) =>
+  line({
+    type: "user",
+    sessionId: SESSION,
+    timestamp: stamp(),
+    message: {
+      role: "user",
+      content:
+        "<command-message>" +
+        name +
+        "</command-message>\n<command-name>/" +
+        name +
+        "</command-name>"
+    }
+  });
+
+const customCommandInstructions = () =>
+  line({
+    type: "user",
+    isMeta: true,
+    sessionId: SESSION,
+    timestamp: stamp(),
+    message: { role: "user", content: [{ type: "text", text: "command instructions" }] }
+  });
+
 module.exports = {
   SESSION,
   assistant,
@@ -78,5 +135,10 @@ module.exports = {
   agentResult,
   notification,
   userTurn,
+  localCommandCaveat,
+  clearCommand,
+  localCommandStdout,
+  customCommand,
+  customCommandInstructions,
   line
 };

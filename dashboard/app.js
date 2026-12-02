@@ -1171,7 +1171,7 @@
                 : "opus";
 
     var explicit = Array.isArray(ev.active) ? ev.active : null;
-    var active = explicit && explicit.length ? explicit.slice() : [cardRole];
+    var active = explicit ? explicit.slice() : [cardRole];
     /* A finish row names the card that finished: that card leaves ACTIVE now and its sticky
        window ends (the row itself would otherwise re-arm it). Empty set: nothing lit, no fallback. */
     var finished = finishedCards(ev, explicit);
