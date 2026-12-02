@@ -123,6 +123,13 @@ function testRedactionFormats() {
   );
 
   runGroup(
+    "HAR name/value password",
+    '{"name":"password","value":"hunter2"}',
+    ["hunter2"],
+    ['{"name":"title","value":"hunter2"}']
+  );
+
+  runGroup(
     "URL ?key= param",
     "wss://stream.example/live?key=abcdef0123456789",
     ["abcdef0123456789"],
@@ -137,11 +144,7 @@ function testRedactionFormats() {
     "JSON quoted password",
     '{"user":"alice","password":"hunter2","role":"admin"}',
     ["hunter2"],
-    [
-      '{"name":"password","value":"field label"}',
-      '{"note":"use password manager"}',
-      "password field mentioned in prose"
-    ]
+    ['{"note":"use password manager"}', "password field mentioned in prose"]
   );
 
   runGroup(
