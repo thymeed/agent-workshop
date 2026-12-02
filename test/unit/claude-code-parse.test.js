@@ -1375,3 +1375,103 @@ test("SYNTHETIC: redaction runs on the raw description, before any tag strip, fo
     for (const f of fragments) assert.ok(!d.includes(f), name + " leaks " + f + ": " + d);
   }
 });
+
+/* #67: local-command lines (the caveat and the /clear command) are not parent turns; a
+   custom command and a real prompt still are. Shapes are the real line structure, text is neutral. */
+const L = require("../helpers/claude-lines");
+const turnRows = (rows) => rows.filter((r) => r.message === "task / turn");
+
+function feedParent(lines) {
+  const state = P.createState();
+  const rows = [];
+  for (const text of lines) {
+    const o = P.parseJsonLine(text);
+    if (o) rows.push(...P.parseLine(o, state, { source: "s1.jsonl" }));
+  }
+  return rows;
+}
+
+test("#67: a header-only user line (no message) yields no row", () => {
+  const header = L.line({
+    type: "user",
+    sessionId: L.SESSION,
+    timestamp: "2026-01-02T03:04:05.000Z"
+  });
+  assert.deepEqual(feedParent([header]), []);
+});
+
+test("#67: the real post-/clear first lines (caveat, command, stdout) yield no rows", () => {
+  const rows = feedParent([L.localCommandCaveat(), L.clearCommand(), L.localCommandStdout()]);
+  assert.deepEqual(turnRows(rows), [], "no task / turn row from the /clear lines");
+  assert.equal(rows.length, 0);
+});
+
+test("#67: /clear lines followed by a real prompt yield one task / turn row, lit on opus", () => {
+  const prompt = L.userTurn("task text");
+  const rows = feedParent([
+    L.localCommandCaveat(),
+    L.clearCommand(),
+    L.localCommandStdout(),
+    prompt
+  ]);
+  const turns = turnRows(rows);
+  assert.equal(turns.length, 1);
+  assert.deepEqual(turns[0].active, ["opus"]);
+});
+
+test("#67: /checkpoint lines still yield task / turn rows, lit on opus (count pinned)", () => {
+  const rows = feedParent([L.customCommand("checkpoint"), L.customCommandInstructions()]);
+  const turns = turnRows(rows);
+  // the command line and its isMeta instructions line are each one parent user line
+  assert.equal(turns.length, 2);
+  for (const t of turns) assert.deepEqual(t.active, ["opus"]);
+});
+
+test("#67: a real prompt that quotes the /clear tag mid-text is still one turn row", () => {
+  const prompt = L.userTurn("task text <command-name>/clear</command-name> more task text");
+  const turns = turnRows(feedParent([prompt]));
+  assert.equal(turns.length, 1);
+  assert.deepEqual(turns[0].active, ["opus"]);
+});
+
+test("#67: a real prompt that quotes the caveat tag without isMeta is still one turn row", () => {
+  const prompt = L.userTurn("<local-command-caveat>task text</local-command-caveat>");
+  const turns = turnRows(feedParent([prompt]));
+  assert.equal(turns.length, 1);
+  assert.deepEqual(turns[0].active, ["opus"]);
+});
+
+test("#67: a prompt that starts with the /clear tag and carries real text lights the Lead", () => {
+  const bare = JSON.parse(L.clearCommand()).message.content;
+  const prompts = [
+    "<command-name>/clear</command-name> task text",
+    bare + " task text",
+    bare.replace("<command-args></command-args>", "<command-args>task text</command-args>")
+  ];
+  for (const text of prompts) {
+    const turns = turnRows(feedParent([L.userTurn(text)]));
+    assert.equal(turns.length, 1, text);
+    assert.deepEqual(turns[0].active, ["opus"], text);
+  }
+});
+
+test("#67: an isMeta text line that is not exactly the caveat is still a turn row", () => {
+  const caveat = JSON.parse(L.localCommandCaveat()).message.content;
+  for (const content of [
+    "note " + caveat + " after",
+    caveat + " task text",
+    caveat + " task text " + caveat
+  ]) {
+    const line = JSON.stringify({ ...JSON.parse(L.userTurn(content)), isMeta: true });
+    assert.equal(turnRows(feedParent([line])).length, 1, content);
+  }
+});
+
+test("#67: a caveat or bare /clear line with trailing whitespace is still skipped", () => {
+  const NL = String.fromCharCode(10);
+  for (const line of [L.localCommandCaveat(), L.clearCommand()]) {
+    const o = JSON.parse(line);
+    o.message.content += NL;
+    assert.deepEqual(feedParent([JSON.stringify(o)]), [], JSON.stringify(o.message.content));
+  }
+});
