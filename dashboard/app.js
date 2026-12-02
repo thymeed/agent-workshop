@@ -1243,7 +1243,8 @@
           out: ev.usage.out,
           cacheRead: ev.usage.cacheRead,
           cacheWrite: ev.usage.cacheWrite,
-          promptTokens: ev.usage.promptTokens
+          promptTokens: ev.usage.promptTokens,
+          lane: ev.usage.lane
         },
         usageOpts
       );

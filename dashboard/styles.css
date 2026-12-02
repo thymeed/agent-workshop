@@ -1708,6 +1708,10 @@ h1.headline em {
   font-weight: 400;
 }
 
+.bill-grid tr.bill-lane .model-name {
+  color: var(--dim);
+}
+
 .bill-grid .cost-cell {
   font-family: var(--serif);
   font-size: 13px;
