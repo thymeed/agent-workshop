@@ -51,7 +51,18 @@ These are deliberate and known, not defects:
   and origin checks defend against _other websites_, not against local code. Do not
   run the bridge on a shared or untrusted machine.
 - **Redaction is best-effort.** It matches known credential shapes. A secret in an
-  unrecognized format can still be written to the local event log.
+  unrecognized format can still be written to the local event log. Known cases that
+  may leak:
+  - The `freemius-secret-key`, `hashicorp-tf-password`, `kubernetes-secret-yaml` and
+    `nuget-config-password` rules from gitleaks are not applied. gitleaks runs them
+    only on certain file types, and the text redacted here has no file path.
+  - The gitleaks `curl-auth-header` and `curl-auth-user` rules are not applied: both
+    are too slow on large input. The dashboard's own `curl -u` and header rules cover
+    the common forms, but not all of them. A quoted password after a user name (`-u user:"pass"`, `-u user:'pass'`,
+    `-u "user":"pass"`) can leak. So can the token in `Authorization: Api-Token <token>`,
+    whether it is in a `curl` `-H` argument (double or single quotes), a `--header=`
+    argument or a plain header line. `X-Acme-Token:`, `X-Key:`, `Key:` and `Token:`
+    headers are caught only when the value looks random.
 - **Builds are unsigned.** No code-signing certificate is configured, so Windows
   and macOS will warn on first launch. Verify the artifact hash if that matters to
   you.
