@@ -1516,7 +1516,8 @@ test("redactString stays linear on the key-based shapes", () => {
     (n) => '{"x-token":"a"},'.repeat(n),
     (n) => "{" + BS + '"x-token' + BS + '": ' + BS + '"' + "a".repeat(n),
     (n) => "x-".repeat(n) + "token",
-    (n) => "Cookie".repeat(n)
+    (n) => "Cookie".repeat(n),
+    (n) => "echo " + (BS + "ncurl ").repeat(n)
   ];
   for (const shape of shapes) {
     const best = (n) => {
@@ -1539,4 +1540,71 @@ test("redactString stays linear on the key-based shapes", () => {
       "64k " + t64.toFixed(1) + " ms, 16k " + t16.toFixed(1) + " ms, ratio " + ratio.toFixed(1)
     );
   }
+});
+
+test("curl right after a JSON-escaped newline or tab is a curl command", () => {
+  assert.equal(
+    redactString('{"c":"echo hi' + BS + "ncurl -u user:" + CRED1 + ' x"}'),
+    '{"c":"echo hi' + BS + 'ncurl -u [REDACTED] x"}'
+  );
+  assert.equal(
+    redactString('{"c":"a' + BS + "tcurl --user user:" + CRED2 + ' x"}'),
+    '{"c":"a' + BS + 'tcurl --user [REDACTED] x"}'
+  );
+  for (const s of ["mycurl -u a:b", "xcurl -u a:b", "ncurl -u a:b", "tcurl -u a:b"])
+    assert.equal(redactString(s), s);
+});
+
+/* A tab and a space on each side of every separator. */
+const COLON = "\t : \t ";
+const COMMA = "\t , \t ";
+
+test("spaces and tabs around the separators of a JSON key are allowed", () => {
+  const json = (v) => '{"x-token"' + COLON + '"' + v + '"}';
+  assert.equal(redactString(json(CRED1)), json(RED));
+  const escaped = (v) => "{" + EQ + "x-token" + EQ + COLON + EQ + v + EQ + "}";
+  assert.equal(redactString(escaped(CRED2)), escaped(RED));
+});
+
+test("spaces and tabs around the separators of a HAR pair are allowed", () => {
+  for (const q of ['"', "'", EQ]) {
+    const name = q + "name" + q + COLON + q + "Cookie" + q;
+    const value = (v) => q + "value" + q + COLON + q + v + q;
+    const first = (v) => "{" + name + COMMA + value(v) + "}";
+    assert.equal(redactString(first(CRED1)), first(RED), "name first " + q);
+    if (q === EQ) continue;
+    const last = (v) => "{" + value(v) + COMMA + name + "}";
+    assert.equal(redactString(last(CRED2)), last(RED), "value first " + q);
+  }
+});
+
+test("a value inside a JSON string ends at a line break and the next line is kept", () => {
+  const key = (v) => "{" + EQ + "x-token" + EQ + ": " + EQ + v;
+  const har = (v) =>
+    "{" + EQ + "name" + EQ + ": " + EQ + "Cookie" + EQ + ", " + EQ + "value" + EQ + ": " + EQ + v;
+  for (const brk of ["\n", "\r"]) {
+    const rest = brk + "next line" + EQ + "}";
+    /* An escaped key needs its closing quote on the same line, so nothing changes. */
+    assert.equal(redactString(key(CRED1) + rest), key(CRED1) + rest, JSON.stringify(brk));
+    assert.equal(redactString(har(CRED2) + rest), har(RED) + rest, JSON.stringify(brk));
+  }
+});
+
+test("a form pair value stops at a space or a quote and the rest is kept", () => {
+  for (const tail of [" b", '"x', "'x"]) {
+    assert.equal(
+      redactString("name=token&value=" + CRED1 + tail),
+      "name=token&value=" + RED + tail,
+      tail
+    );
+  }
+});
+
+test("a single-quoted key value keeps its quotes and the text after it", () => {
+  assert.equal(redactString("x-token: '" + CRED2 + "' tail"), "x-token: '" + RED + "' tail");
+});
+
+test("curl -u and --user followed by a tab redact the argument", () => {
+  assert.equal(redactString("curl -u\tuser:" + CRED1), "curl -u\t" + RED);
+  assert.equal(redactString("curl --user\tuser:" + CRED3), "curl --user\t" + RED);
 });
