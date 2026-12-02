@@ -105,6 +105,53 @@
     });
   }
 
+  /** Subagent instances per model row that get their own lane; later ones fold into "other". */
+  var LANE_CAP = 12;
+  /* Path-free lane ids only: the parent, a child file's ordinal, or the fold. */
+  var LANE_ID = /^(main|other|subagent:[0-9]{1,6})$/;
+
+  /**
+   * Add a row's parts to its lane inside a model bucket (`bucket.lanes`, first seen order). Call
+   * it beside addParts() on the same bucket; the bucket stays inclusive. A row without a lane
+   * (Demo, Cursor) adds none. "main" is not counted toward LANE_CAP. The "other" lane carries
+   * `count`, the number of instances folded into it.
+   */
+  function addLane(bucket, row, parts) {
+    var id = row && row.lane;
+    if (!bucket || !parts || typeof id !== "string" || !LANE_ID.test(id)) return;
+    var some = PARTS.some(function (part) {
+      return partOf(parts, part) > 0;
+    });
+    if (!some) return;
+    var lanes = bucket.lanes || (bucket.lanes = []);
+    function find(key) {
+      return lanes.filter(function (l) {
+        return l.id === key;
+      })[0];
+    }
+    var lane = id === "other" ? null : find(id);
+    if (!lane) {
+      var kept = lanes.filter(function (l) {
+        return l.id !== "main" && l.id !== "other";
+      }).length;
+      var fold = id === "other" || (id !== "main" && kept >= LANE_CAP);
+      lane = fold ? find("other") : null;
+      if (!lane) {
+        lane = emptyBucket();
+        lane.id = fold ? "other" : id;
+        lane.role =
+          !fold && typeof row.role === "string" && /^[a-z]{1,20}$/.test(row.role) ? row.role : "";
+        if (fold) lane.members = [];
+        lanes.push(lane);
+      }
+      if (fold) {
+        if (id !== "other" && lane.members.indexOf(id) < 0) lane.members.push(id);
+        lane.count = lane.members.length;
+      }
+    }
+    addParts(lane, parts);
+  }
+
   /** Total input of a bucket: uncached + cache read + cache write. */
   function bucketInput(bucket) {
     return partOf(bucket, "in") + partOf(bucket, "cacheRead") + partOf(bucket, "cacheWrite");
@@ -272,6 +319,8 @@
     emptyUsage: emptyUsage,
     usageParts: usageParts,
     addParts: addParts,
+    LANE_CAP: LANE_CAP,
+    addLane: addLane,
     bucketInput: bucketInput,
     bucketCost: bucketCost,
     usageGrandTotal: usageGrandTotal,

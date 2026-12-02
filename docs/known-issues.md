@@ -288,6 +288,14 @@ Claude Code source (known limits, found while building it; none of them is a cra
 
 45. **On the Cursor source, a finished card stays ACTIVE after its finish.** In Live it can stay lit for up to 14 s; in History replay, until the next row. The Claude Code source clears a card from ACTIVE on its finish or error row. Cursor does not, for two reasons. In Live, the terminal event the bridge sends to the page has no `type` (`live-bridge.js` `handleTerminalLine` sets it only on the history record), and no page event is sent at all when the terminal has no `reason`. In History replay, `replay-stage.js` maps `done`/`error` to rows with `replayDone`/`replayError` but no `type`. Follow-up: for Live, a bridge change that sends `type` on every terminal event; for History, the page could treat `replayDone`/`replayError` rows as finishes.
 
+46. **Bill lanes are missing from replay, usage snapshots and the session summary.**
+    Lanes (one per subagent instance, see the Bill) exist only for live Claude Code
+    rows. A History replay builds its usage rows with no lane, so it shows the legacy
+    sub-rows (`dashboard/replay-stage.js`). `setUsageSnapshot` in `dashboard/bill.js`
+    rebuilds the model rows by adding parts only, so the rebuilt buckets have no lanes.
+    The session summary export (`buildSessionSummary` in `dashboard/bill-math.js`)
+    writes model totals only and has no lanes.
+
 ## Verified as non-issues
 
 - **Focus is not lost when a drawer sheet closes.** `setViewMode` checks whether the

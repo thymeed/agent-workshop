@@ -120,7 +120,8 @@ test("usage passes through with tokens and the role as a slot", () => {
     out: 22,
     cacheRead: 33,
     cacheWrite: 0,
-    promptTokens: 44
+    promptTokens: 44,
+    lane: "main"
   });
 });
 

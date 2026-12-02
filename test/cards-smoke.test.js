@@ -1200,6 +1200,43 @@ async function smokeSnoozeResyncOnLoad(browser) {
   return errors;
 }
 
+/* #49 lanes: a Claude Code usage row with a lane reaches the Bill through app.js (the forwarding line). */
+async function smokeLaneReachesBill(browser) {
+  const { port } = await startBridgeForSmoke();
+  const page = await newCursorPage(browser);
+  const errors = [];
+  try {
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded", timeout: 15000 });
+    await page.waitForFunction(
+      () => document.getElementById("demoBtn")?.classList.contains("live-connected"),
+      undefined,
+      { timeout: 12000 }
+    );
+    const r = await page.evaluate(() => {
+      const h = window.__cursorAgentsDashTest;
+      if (!h) return null;
+      h.applyLiveEvent({
+        id: 92001,
+        role: "worker",
+        message: "lane row",
+        usage: { model: "opus", role: "worker", in: 1000, out: 10, lane: "subagent:1" }
+      });
+      return Array.from(document.querySelectorAll("tr.bill-lane"), (tr) =>
+        tr.children[0] ? tr.children[0].textContent : ""
+      );
+    });
+    if (!r) errors.push("missing hooks");
+    else if (r.indexOf("worker 1") < 0)
+      errors.push(
+        "the Bill has no worker 1 lane row after a laned usage row: " + JSON.stringify(r)
+      );
+  } finally {
+    await page.close();
+    await stopBridgeForSmoke();
+  }
+  return errors;
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true });
   const all = [];
@@ -1224,6 +1261,7 @@ async function main() {
     all.push(...(await smokeSnoozeSoundSuppression(browser)).map((e) => "[snooze sound] " + e));
     all.push(...(await smokeSnoozeResyncOnLoad(browser)).map((e) => "[snooze resync] " + e));
     all.push(...(await smokeClaudeErrorSound(browser)).map((e) => "[claude error sound] " + e));
+    all.push(...(await smokeLaneReachesBill(browser)).map((e) => "[bill lane] " + e));
   } finally {
     await browser.close();
   }

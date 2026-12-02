@@ -46,6 +46,7 @@
       els[key + "Cost"].textContent = m.formatMoney(costs[key]);
     });
     syncLabels();
+    renderLanes();
 
     var sessionTotal = costs.opus + costs.fable + costs.sonnet + costs.haiku;
     /* The same tokens (cache parts and long share included) priced at Opus rates. */
@@ -115,11 +116,82 @@
     });
   }
 
+  /* Wire roles are slot keys; these are the names the Claude Code cards show for them. */
+  var LANE_ROLE = {
+    advisor: "planner",
+    worker: "worker",
+    explorer: "researcher",
+    researcher: "reviewer"
+  };
+  var laneRows = {};
+
+  /** A model bucket's lanes in display order with their labels: main, subagents, other. */
+  function laneList(bucket) {
+    var main = [];
+    var subs = [];
+    var other = [];
+    var seen = {};
+    ((bucket && bucket.lanes) || []).forEach(function (lane) {
+      if (lane.id === "main") {
+        main.push({ label: "main", lane: lane });
+      } else if (lane.id === "other") {
+        other.push({ label: lane.count > 0 ? "other (" + lane.count + ")" : "other", lane: lane });
+      } else {
+        var name = Object.prototype.hasOwnProperty.call(LANE_ROLE, lane.role)
+          ? LANE_ROLE[lane.role]
+          : "subagent";
+        seen[name] = (seen[name] || 0) + 1;
+        subs.push({ label: name + " " + seen[name], lane: lane });
+      }
+    });
+    return main.concat(subs, other);
+  }
+
+  /** Paint each model's lane rows under it; Haiku lanes take the legacy sub-rows' place. */
+  function renderLanes() {
+    var m = d.billMath;
+    var els = d.billEls;
+    m.MODEL_KEYS.forEach(function (key) {
+      var modelRow = els[key + "In"] && els[key + "In"].parentNode;
+      if (!modelRow) return;
+      var list = laneList(usage()[key]);
+      var rows = laneRows[key] || (laneRows[key] = []);
+      while (rows.length > list.length) {
+        var gone = rows.pop();
+        gone.parentNode.removeChild(gone);
+      }
+      list.forEach(function (item, i) {
+        var tr = rows[i];
+        if (!tr) {
+          var doc = modelRow.ownerDocument;
+          tr = doc.createElement("tr");
+          tr.className = "bill-sub bill-lane " + key;
+          for (var c = 0; c < 5; c++) tr.appendChild(doc.createElement("td"));
+          tr.children[0].className = "model-name";
+          tr.children[4].className = "cost-cell";
+          modelRow.parentNode.insertBefore(tr, (rows[i - 1] || modelRow).nextSibling);
+          rows.push(tr);
+        }
+        var cells = tr.children;
+        cells[0].textContent = item.label;
+        cells[1].textContent = m.formatTokens(m.bucketInput(item.lane));
+        setInTip(cells[1], key, item.lane, item.label);
+        cells[2].textContent = m.formatTokens(item.lane.out);
+        cells[4].textContent = m.formatMoney(m.bucketCost(m.rateKeyFor(key), item.lane));
+      });
+      if (key !== "haiku") return;
+      ["explorer", "researcher"].forEach(function (sub) {
+        var legacy = els[sub + "In"] && els[sub + "In"].parentNode;
+        if (legacy) legacy.hidden = list.length > 0;
+      });
+    });
+  }
+
   /** The In cell's tip: the three input parts, each counted once. */
-  function setInTip(el, key, b) {
+  function setInTip(el, key, b, label) {
     if (!el || typeof el.setAttribute !== "function") return;
     var f = d.billMath.formatTokens;
-    el.setAttribute("data-tip", subRowLabel(key) + " input");
+    el.setAttribute("data-tip", (label || subRowLabel(key)) + " input");
     el.setAttribute(
       "data-tip-detail",
       "uncached " +
@@ -157,6 +229,7 @@
 
     var u = usage();
     m.addParts(u[model], parts);
+    m.addLane(u[model], usageRow, parts);
     /* Only Haiku rows feed the explorer/researcher sublines: a Reviewer on Opus is Opus only. */
     if (model === "haiku") {
       if (role === "explorer" || role === "researcher") {
