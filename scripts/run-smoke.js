@@ -45,7 +45,8 @@ const PARALLEL = [
   "test/paths-windows.test.js",
   "test/bridge-test-guard.test.js",
   "test/dashboard-units.test.js",
-  "test/reconnect-smoke.test.js"
+  "test/reconnect-smoke.test.js",
+  "test/tip-spark-smoke.test.js"
 ];
 
 /** Runs one file; resolves with { file, ms, code, output }. Never rejects. */
