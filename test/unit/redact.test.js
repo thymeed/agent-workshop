@@ -1530,9 +1530,29 @@ test("a plain token label is redacted, with = or a colon, quoted or not", () => 
     ["token=Basic " + CRED1, "token=Basic " + RED],
     ["token: Bearer " + CRED2, "token: Bearer " + RED],
     ["Token: " + CRED3, "Token: " + RED],
-    ["token = " + CRED2 + " next", "token = " + RED + " next"],
+    /* a plain word, so no other rule masks it and only the spaced label form can */
+    ["token = helloworld next", "token = " + RED + " next"],
     ["X-Acme-Token: " + CRED1, "X-Acme-Token: " + RED]
   ]);
+});
+
+test("a Digest list in escaped quotes inside a JSON string is redacted and keeps the scheme", () => {
+  const input =
+    '{"h":"Authorization=' +
+    EQ +
+    "Digest username=" +
+    EQ +
+    "u" +
+    EQ +
+    ", response=" +
+    EQ +
+    "helloworld" +
+    EQ +
+    '"}';
+  assert.equal(JSON.parse(input).h, 'Authorization="Digest username="u", response="helloworld"');
+  const out = redactString(input);
+  assert.ok(!out.includes("helloworld"), out);
+  assert.ok(out.includes("Authorization=" + EQ + "Digest [REDACTED]"), out);
 });
 
 test("words that only contain token are not a token label", () => {
