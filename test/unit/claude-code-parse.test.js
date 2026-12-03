@@ -1573,3 +1573,23 @@ test("#67: a caveat or bare /clear line with trailing whitespace is still skippe
     assert.deepEqual(feedParent([JSON.stringify(o)]), [], JSON.stringify(o.message.content));
   }
 });
+
+test("SYNTHETIC: a Bash description drops every character that draws nothing before redacting", () => {
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  const points = [0x34f, 0x115f, 0x1160, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xe0000, 0xe0041, 0xe007f];
+  for (const point of points) {
+    const command = "echo " + key.slice(0, 5) + String.fromCodePoint(point) + key.slice(5);
+    const detail = toolRows("Bash", { description: command })[0].activity.detail;
+    assert.equal(detail, "echo [REDACTED]", point.toString(16));
+  }
+});
+
+test("SYNTHETIC: an emoji keeps its variation selector in labels and rows", () => {
+  for (const point of [0x2764, 0x26a0]) {
+    const emoji = String.fromCodePoint(point, 0xfe0f);
+    const rows = toolRows("Read", { file_path: emoji });
+    /* the message goes through displayText and cleanRow, the path through cleanRow */
+    assert.equal(rows[0].message, "read · " + emoji);
+    assert.equal(rows[0].activity.path, emoji);
+  }
+});
