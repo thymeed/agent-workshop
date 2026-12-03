@@ -28,6 +28,7 @@ const PARALLEL = [
   "test/demo-smoke.test.js",
   "test/bridge-localhost.test.js",
   "test/bridge-guards.test.js",
+  "test/cursor-command-redaction.test.js",
   "test/claude-code-history-bridge.test.js",
   "test/claude-default-smoke.test.js",
   "test/claude-history-smoke.test.js",

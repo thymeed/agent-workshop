@@ -647,3 +647,41 @@ test("malformed fixture stays malformed line by line", () => {
   assert.throws(() => JSON.parse(lines[1]), SyntaxError);
   assert.throws(() => JSON.parse(lines[2]), SyntaxError);
 });
+
+/* Shell / AwaitShell detail: the command is redacted before the 80-character cut. The fake key
+ * is built at run time from pieces, and it straddles the cut (it starts at column 66). */
+function fakeKey(body) {
+  return ["s", "k-"].join("") + body;
+}
+const KEY_BODY = ["aB3", "xY9", "kL2", "mN8", "pQ4", "rS7", "tU1", "vW6"].join("");
+
+test("Shell detail never shows a partial secret, even one cut at 80 characters", () => {
+  const cmd = "echo " + "y".repeat(60) + " " + fakeKey(KEY_BODY);
+  const out = parse.toolActivity({ name: "Shell", input: { command: cmd } });
+  assert.equal(out.kind, "run");
+  assert.equal(out.detail, "echo " + "y".repeat(60) + " [REDACTED]");
+  assert.ok(!out.detail.includes(KEY_BODY.slice(0, 6)), "no fragment of the key");
+});
+
+test("Shell detail drops invisible characters inside a key before redacting", () => {
+  const zw = String.fromCharCode(0x200b);
+  const cmd = "curl " + fakeKey(KEY_BODY.slice(0, 9)) + zw + KEY_BODY.slice(9);
+  const out = parse.toolActivity({ name: "AwaitShell", input: { cmd } });
+  assert.equal(out.detail, "curl [REDACTED]");
+});
+
+test("Shell detail keeps a short plain command and is cut to 80 characters", () => {
+  const plain = "ls " + "z".repeat(100);
+  const out = parse.toolActivity({ name: "Shell", input: { command: plain } });
+  assert.equal(out.detail, plain.slice(0, 79) + "…");
+});
+
+test("Shell detail drops every character that draws nothing before redacting", () => {
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  const points = [0x34f, 0x115f, 0x1160, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xe0000, 0xe0041, 0xe007f];
+  for (const point of points) {
+    const command = "echo " + key.slice(0, 5) + String.fromCodePoint(point) + key.slice(5);
+    const detail = parse.toolActivity({ name: "Shell", input: { command } }).detail;
+    assert.equal(detail, "echo [REDACTED]", point.toString(16));
+  }
+});
