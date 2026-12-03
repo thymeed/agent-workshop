@@ -87,6 +87,18 @@ async function main() {
           snoozeKey: typeof T.snoozeKey === "string" && T.snoozeKey.length > 0,
           mapHistoryEvent: typeof RS.mapHistoryEvent === "function"
         },
+        dailyLabels: (() => {
+          const AC = window.AgentCards;
+          const card = () => document.getElementById("dailyStatsCard");
+          const read = () => ({
+            role: card().querySelector(".card-role").textContent,
+            count: card().querySelector(".daily-stat-label").textContent
+          });
+          AC.onModeChange("live");
+          const live = read();
+          AC.onModeChange("demo");
+          return { live, demo: read() };
+        })(),
         /* While a replay owns the stage (setReplaying), nothing it drives may change today's counters. */
         dailyFreeze: (() => {
           const AC = window.AgentCards;
@@ -575,6 +587,14 @@ async function main() {
     assert.ok(data.invariants.mapHistoryEvent, "ReplayStage.mapHistoryEvent must be exported");
 
     /* Today's counters: frozen while a replay owns the stage, normal again afterwards. */
+    assert.deepStrictEqual(
+      data.dailyLabels,
+      {
+        live: { role: "In this window", count: "Subagents" },
+        demo: { role: "On the floor today", count: "Runs" }
+      },
+      "the daily bench says what it counts in each mode"
+    );
     const df = data.dailyFreeze;
     assert.deepStrictEqual(
       df.base,

@@ -78,11 +78,12 @@
       t: timeStr || clockLabel(seq)
     };
     items.unshift(entry);
-    /* Cap per column: a burst of reads never pushes commands or edits out. */
+    /* Cap per column and role: a burst of reads never pushes commands or edits out, and a busy
+       subagent never evicts the lead's reads (the role filter shows only what survived the cap). */
     var cap = d.cap || 40;
     var inBucket = 0;
     items = items.filter(function (a) {
-      if (a.kind !== kind) return true;
+      if (a.kind !== kind || a.role !== role) return true;
       inBucket += 1;
       return inBucket <= cap;
     });

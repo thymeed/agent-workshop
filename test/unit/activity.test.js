@@ -162,6 +162,16 @@ test("append caps the list and keeps the newest", () => {
   assert.equal(items[2].path, "f3", "oldest dropped");
 });
 
+test("the cap is per role: a busy worker never evicts the lead's reads", () => {
+  const { mod } = load({ cap: 3 });
+  mod.append({ kind: "read", role: "parent", path: "lead.js" });
+  for (let i = 0; i < 5; i++) mod.append({ kind: "read", role: "worker", path: "w" + i });
+  const lead = mod.getItems().filter((a) => a.role === "parent");
+  assert.equal(lead.length, 1, "the lead's read stays while the worker's reads fill the cap");
+  assert.equal(lead[0].path, "lead.js");
+  assert.equal(mod.getItems().filter((a) => a.role === "worker").length, 3, "worker keeps its cap");
+});
+
 test("append defaults missing fields rather than rendering undefined", () => {
   const { mod } = load();
   mod.append({ kind: "read" });

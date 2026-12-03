@@ -6,7 +6,7 @@
  * text says "No spend pace yet" only while nothing is spent; Suggestions and What-if render for
  * the live session (no Auto, What-if "As run" equals the Bill); a History replay of an older
  * session is not mixed into the live session's numbers; and today's Runs counts subagent
- * spawns that arrive after the live edge (and not the catch-up, and not a finish).
+ * spawns that arrive after the live edge or in a catch-up dated today, once each (not a finish).
  * Browser profile, planted home and event log live under .scratch/test-tmp (never system temp).
  */
 "use strict";
@@ -295,7 +295,8 @@ async function main() {
 
     // ---- (iii) Runs: a subagent spawn after the live edge is exactly one run ----
     const runs0 = s2b.runs;
-    plantChild(path.join(proj, "live", "subagents"), "agentd1", Date.now());
+    const spawnAt = Date.now();
+    plantChild(path.join(proj, "live", "subagents"), "agentd1", spawnAt);
     await waitFor(page, () => document.getElementById("hudSubs").textContent === "1", null, "subs");
     const s3 = await read(page);
     if (s3.runs !== runs0 + 1) fail(`(iii) Runs after one live spawn: ${runs0} -> ${s3.runs}`);
@@ -406,7 +407,10 @@ async function main() {
     const c0 = await read(page3);
     if (c0.forecast !== c0.bill) fail("(catch-up) forecast and Bill differ: " + JSON.stringify(c0));
     if (c0.subs !== "1") fail("(catch-up) the subagent is not in subs: " + c0.subs);
-    if (c0.runs !== 0) fail("(catch-up) today's Runs from the catch-up: " + c0.runs);
+    // a catch-up spawn dated today counts once; after local midnight it is no longer today
+    const spawnIsToday = new Date(spawnAt).toDateString() === new Date().toDateString();
+    if (c0.runs !== (spawnIsToday ? 1 : 0))
+      fail("(catch-up) today's Runs from the catch-up: " + c0.runs);
 
     // ---- a newer session: the bridge resets the stage, Insights forgets the old rows ----
     const file2 = path.join(proj, "live2.jsonl");

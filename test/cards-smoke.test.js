@@ -314,6 +314,95 @@ async function smokeBridgeReplayRowsSkipDaily(browser) {
       if (!(Math.abs(r.haikuDelta - 0.25) < 0.006))
         errors.push("a long Haiku request must bill at the long rate: +" + r.haikuDelta);
     }
+    /* catch-up rows dated today count once in tokens and Runs; older rows and re-sends do not */
+    const c = await page.evaluate(() => {
+      const h = window.__cursorAgentsDashTest;
+      const now = new Date().toISOString();
+      const old = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+      const tok = () => h.getDailyStats().tokens;
+      const runs = () => h.getDailyStats().runs;
+      const out = {};
+      const t0 = tok();
+      h.applyLiveEvent({
+        id: 92001,
+        iso: now,
+        role: "parent",
+        message: "catch-up today",
+        usage: { model: "claude-opus-5-5", in: 300, out: 0 },
+        replay: true
+      });
+      out.todayOnce = tok() - t0;
+      h.applyLiveEvent({
+        id: 92002,
+        iso: now,
+        role: "parent",
+        message: "catch-up today",
+        usage: { model: "claude-opus-5-5", in: 300, out: 0 },
+        replay: true
+      });
+      out.todayResent = tok() - t0 - out.todayOnce;
+      const t1 = tok();
+      h.applyLiveEvent({
+        id: 92003,
+        iso: old,
+        role: "parent",
+        message: "catch-up old",
+        usage: { model: "claude-opus-5-5", in: 700, out: 0 },
+        replay: true
+      });
+      out.old = tok() - t1;
+      const t2 = tok();
+      h.applyLiveEvent({
+        id: 92004,
+        iso: now,
+        role: "parent",
+        message: "live then replayed",
+        usage: { model: "claude-opus-5-5", in: 400, out: 0 }
+      });
+      out.liveCounted = tok() - t2;
+      const t3 = tok();
+      h.applyLiveEvent({
+        id: 92005,
+        iso: now,
+        role: "parent",
+        message: "live then replayed",
+        usage: { model: "claude-opus-5-5", in: 400, out: 0 },
+        replay: true
+      });
+      out.liveReplayed = tok() - t3;
+      const r0 = runs();
+      const spawn = (id, extra) =>
+        h.applyLiveEvent(
+          Object.assign(
+            {
+              id,
+              iso: now,
+              role: "worker",
+              kind: "delegates",
+              type: "spawn",
+              message: "spawn",
+              source: "subagent:smoke-daily"
+            },
+            extra
+          )
+        );
+      spawn(92006, { replay: true });
+      out.spawnOnce = runs() - r0;
+      const r1 = runs();
+      spawn(92007, { replay: true });
+      out.spawnResent = runs() - r1;
+      return out;
+    });
+    if (c.todayOnce !== 300)
+      errors.push("a catch-up row dated today must count once: +" + c.todayOnce);
+    if (c.todayResent !== 0) errors.push("a re-sent catch-up row counted again: +" + c.todayResent);
+    if (c.old !== 0) errors.push("a catch-up row dated 48 h ago counted: +" + c.old);
+    if (c.liveCounted !== 400) errors.push("a live row must count: +" + c.liveCounted);
+    if (c.liveReplayed !== 0)
+      errors.push("a live row re-sent as a replay counted again: +" + c.liveReplayed);
+    if (c.spawnOnce !== 1)
+      errors.push("a today catch-up spawn must raise Runs once: +" + c.spawnOnce);
+    if (c.spawnResent !== 0) errors.push("a re-sent catch-up spawn raised Runs: +" + c.spawnResent);
   } finally {
     await page.close();
     await stopBridgeForSmoke();

@@ -81,7 +81,8 @@
       fastestMs: null,
       roleTokens: {},
       roleActiveStarted: {},
-      subsPeak: 0
+      subsPeak: 0,
+      claimedRows: {}
     };
   }
 
@@ -330,31 +331,54 @@
     }
   }
 
+  /* Live counts only what this window saw, and its count is subagents. Demo plays a scripted day
+     whose count includes the Lead's run, so it keeps the day wording. */
   function decorateDailyTips() {
     var article = dailyStatsEl || document.getElementById("dailyStatsCard");
     if (!article) return;
-    setTip(article, "Daily bench", "Client-side totals for today. Resets at local midnight.");
+    var live = dailyMode === "live";
+    var span = live ? "in this window" : "today";
+    setTip(
+      article,
+      "Daily bench",
+      "Client-side totals " +
+        (live ? "for this window" : "for today") +
+        ". Resets at local midnight."
+    );
     setTip(
       article.querySelector(".card-name"),
       "Daily bench",
-      "Run count and token estimates for today"
+      live
+        ? "Subagent count and token estimates for this window"
+        : "Run count and token estimates for today"
     );
+    var role = article.querySelector(".card-role");
+    var roleText = live ? "In this window" : "On the floor today";
+    if (role) role.textContent = roleText;
     setTip(
-      article.querySelector(".card-role"),
-      "On the floor today",
-      "Activity since local midnight"
+      role,
+      roleText,
+      live
+        ? "What this window has read from today, not a full day"
+        : "Activity since local midnight"
     );
     var runs = document.getElementById("dailyRuns");
     var tokens = document.getElementById("dailyTokens");
     var fastest = document.getElementById("dailyFastest");
     if (runs && runs.parentElement) {
-      setTip(runs.parentElement, "Runs today", "How many agent runs hit the floor today");
+      var label = runs.parentElement.querySelector(".daily-stat-label");
+      if (label) label.textContent = live ? "Subagents" : "Runs";
+      setTip(
+        runs.parentElement,
+        live ? "Subagents" : "Runs today",
+        live ? "How many subagents this window counted" : "How many agent runs hit the floor today"
+      );
     }
     if (tokens && tokens.parentElement) {
       setTip(tokens.parentElement, "Tokens spun", "Illustrative token total from Demo or Live");
     }
     if (fastest && fastest.parentElement) {
-      setTip(fastest.parentElement, "Quickest hand", "Who wrapped a turn the fastest today");
+      setTip(fastest.parentElement, "Quickest hand", "Who wrapped a turn the fastest " + span);
     }
   }
 
@@ -781,6 +805,22 @@
   }
 
   /**
+   * A Claude Code catch-up row dated today counts once: true the first time its key is claimed
+   * for this day. Not while a History replay holds the stage, not for a missing or older date.
+   */
+  function claimDailyRow(key, iso) {
+    if (replaying || typeof iso !== "string") return false;
+    var t = new Date(iso);
+    if (isNaN(t.getTime())) return false;
+    var day = t.getFullYear() + "-" + (t.getMonth() + 1) + "-" + t.getDate();
+    ensureDay();
+    if (day !== dayKey) return false;
+    if (dayStats.claimedRows[key]) return false;
+    dayStats.claimedRows[key] = true;
+    return true;
+  }
+
+  /**
    * Live: counts subagents into Runs as a sum across a /clear (a drop to zero starts a new count).
    * Backfill subs (catch-up or already-seen rows) are excluded.
    */
@@ -832,6 +872,7 @@
 
   function onModeChange(mode) {
     dailyMode = mode === "live" ? "live" : "demo";
+    decorateDailyTips();
     demoFixtureApplied = false;
     dayKey = todayKey();
     dayStats = emptyDayStats();
@@ -944,6 +985,7 @@
     decorateAllTips();
     ready = true;
     dailyMode = opts.demo ? "demo" : "live";
+    decorateDailyTips();
     if (opts.demo) applyDemoFixtures();
     else renderDailyStats();
     ensureTestHooks();
@@ -977,6 +1019,7 @@
     recordLiveSession: recordLiveSession,
     syncLiveSubs: syncLiveSubs,
     absorbBackfillSub: absorbBackfillSub,
+    claimDailyRow: claimDailyRow,
     setReplaying: setReplaying,
     renderDailyStats: renderDailyStats,
     applyDemoFixtures: applyDemoFixtures,

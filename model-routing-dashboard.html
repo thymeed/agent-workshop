@@ -678,6 +678,14 @@
                 data-tip-detail="Which tree the workshop is reading right now: a Claude Code project or Cursor transcripts"
                 >source <strong id="hudSourceValue">Claude Code</strong></span
               >
+              <span
+                class="hud-chip session-chip"
+                id="hudSession"
+                hidden
+                data-tip="Attached session"
+                data-tip-detail="Which Claude Code session the view reads: live (started and last row times), waiting for its first reply after a connect or reset, or a History replay of an older session"
+                ><strong id="hudSessionValue"></strong
+              ></span>
             </div>
           </div>
         </div>
@@ -1112,6 +1120,7 @@
     <script src="dashboard/demo-playbook.js"></script>
     <script src="dashboard/demo-playbook.js"></script>
     <script src="dashboard/activity.js"></script>
+    <script src="dashboard/session-chip.js"></script>
     <script src="dashboard/view-mode.js"></script>
     <script src="dashboard/projects.js"></script>
     <script src="dashboard/source-switch.js"></script>
