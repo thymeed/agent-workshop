@@ -1631,6 +1631,14 @@
       ) {
         window.RoleProfiles.setModels(body.models);
       }
+      if (
+        body &&
+        body.seen &&
+        window.RoleProfiles &&
+        typeof window.RoleProfiles.setSeen === "function"
+      ) {
+        window.RoleProfiles.setSeen(body.seen);
+      }
     }
 
     function onErr(msg) {

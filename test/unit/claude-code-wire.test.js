@@ -320,7 +320,7 @@ test("the parser remembers own and declared models per role, and the ingest hand
     ].join("\n") + "\n"
   );
   const empty = I.createClaudeCodeIngest({ projectDir: path.join(ROOT, "nothing-here") });
-  assert.deepEqual(empty.models(), { own: {}, declared: {} });
+  assert.deepEqual(empty.models(), { own: {}, declared: {}, seen: {} });
   const ing = I.createClaudeCodeIngest({ projectDir: dir });
   ing.poll();
   const m = ing.models();
@@ -586,4 +586,47 @@ test("a Bash description keeps its words; an absolute path in it becomes [path]"
     toolEvent("Bash", { description: "List the files" }).activity.detail,
     "List the files"
   );
+});
+
+test("resolveSlotSeen: a slot is seen once its role was delegated or spoke, even with no model", () => {
+  const dir = path.join(ROOT, "proj-seen");
+  fs.mkdirSync(dir, { recursive: true });
+  const I2 = I.createClaudeCodeIngest({ projectDir: path.join(ROOT, "nothing-seen") });
+  assert.deepEqual(W.resolveSlotSeen(I2.models()), {
+    opus: false,
+    advisor: false,
+    worker: false,
+    explorer: false,
+    researcher: false
+  });
+  fs.writeFileSync(
+    path.join(dir, L.SESSION + ".jsonl"),
+    [
+      L.assistant([{ type: "text", text: "x" }], { model: "claude-opus-4-1" }),
+      L.assistant([L.agentCall("toolu_p", "planner")]),
+      L.assistant([L.agentCall("toolu_w", "worker", "mystery")])
+    ].join("\n") + "\n"
+  );
+  const ing = I.createClaudeCodeIngest({ projectDir: dir });
+  ing.poll();
+  const seen = W.resolveSlotSeen(ing.models());
+  assert.equal(seen.advisor, true, "planner delegated with no model is seen");
+  assert.equal(seen.worker, true, "an unrecognised alias is still seen");
+  assert.equal(seen.explorer, false, "an unused role is not seen");
+  assert.equal(seen.opus, true, "the Lead is seen once it spoke");
+  assert.equal(W.resolveSlotModels(ing.models()).advisor, "");
+  assert.equal(W.resolveSlotModels(ing.models()).worker, "");
+});
+
+test("resolveSlotSeen: a prompt alone does not mark the Lead, its reply does", () => {
+  const dir = path.join(ROOT, "proj-seen-prompt");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, L.SESSION + ".jsonl");
+  fs.writeFileSync(file, L.userTurn("task text") + "\n");
+  const ing = I.createClaudeCodeIngest({ projectDir: dir });
+  ing.poll();
+  assert.equal(W.resolveSlotSeen(ing.models()).opus, false, "the Lead has not replied yet");
+  fs.appendFileSync(file, L.assistant([{ type: "text", text: "x" }]) + "\n");
+  ing.poll();
+  assert.equal(W.resolveSlotSeen(ing.models()).opus, true, "the Lead replied");
 });
