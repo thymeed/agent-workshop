@@ -300,6 +300,29 @@ async function main() {
     );
     const gotLive = await names();
     if (!same(gotLive, CC)) errors.push("labels after Demo and back to Live: " + gotLive.join(","));
+    // the planner card: not used yet, then model not set once a planner ran with no model
+    const planner = (want) =>
+      page
+        .waitForFunction(
+          (w) => document.querySelector("#card-advisor .price").textContent === w,
+          want,
+          { timeout: 20000 }
+        )
+        .catch(async () => {
+          const got = await page.textContent("#card-advisor .price");
+          errors.push("planner card reads " + got + ", want " + want);
+        });
+    await planner("not used yet");
+    const projectDir = path.join(HOME, ".claude", "projects", "enc-new");
+    fs.appendFileSync(
+      path.join(projectDir, L.SESSION + ".jsonl"),
+      L.assistant([L.agentCall("toolu_p", "planner")]) + "\n"
+    );
+    await planner("model not set");
+    // a newer session (a /clear) forgets it
+    const head = JSON.stringify({ type: "user", cwd: "/srv/proj-new", sessionId: "next" });
+    fs.writeFileSync(path.join(projectDir, "next.jsonl"), head + "\n");
+    await planner("not used yet");
     await page.screenshot({ path: path.join(SCRATCH, "claude-default.png") });
   } finally {
     await ctx.close();

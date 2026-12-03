@@ -412,9 +412,13 @@ test("cursor stations, pills, flows and prices equal the static HTML at master",
   }
 });
 
-test("claude-code price rows: model not set while the models table is empty", () => {
+test("claude-code price rows: not used yet, then model not set once seen, while the models table is empty", () => {
   const RP = loadProfiles();
   RP.apply("claude-code");
+  for (const slot of SLOTS) {
+    assert.deepEqual(plain(RP.priceRow(slot)), ["", "not used yet"], slot);
+  }
+  RP.setSeen({ opus: true, advisor: true, worker: true, explorer: true, researcher: true });
   for (const slot of SLOTS) {
     assert.deepEqual(plain(RP.priceRow(slot)), ["", "model not set"], slot);
   }
@@ -538,6 +542,7 @@ test("claude-code price row: a set model with no list price says no list price",
   const RP = loadProfiles();
   RP.setModels({ worker: "gpt-5", explorer: "claude-haiku-4-5" });
   RP.apply("claude-code");
+  RP.setSeen({ opus: true, advisor: true, worker: true, explorer: true, researcher: true });
   assert.deepEqual(plain(RP.priceRow("worker")), ["no", "list price"]);
   assert.deepEqual(plain(RP.priceRow("explorer")), PRICE_ROWS.haiku);
   assert.deepEqual(plain(RP.priceRow("opus")), ["", "model not set"]);
@@ -549,6 +554,7 @@ test("claude-code price rows mention list price unless the slot is unset, and th
   const RP = loadProfiles();
   RP.setModels({ opus: "claude-opus-4-5", worker: "mystery" });
   RP.apply("claude-code");
+  RP.setSeen({ opus: true, advisor: true, worker: true, explorer: true, researcher: true });
   for (const slot of SLOTS) {
     const row = RP.priceRow(slot).join(" ").trim();
     if (slot === "opus" || slot === "worker") assert.match(row, /list price/, slot);
@@ -587,6 +593,7 @@ test("setModels validates: bad slots, non-strings and odd ids are refused whole"
     assert.equal(RP.setModels(b), false, JSON.stringify(b));
   }
   RP.apply("claude-code");
+  RP.setSeen({ opus: true, advisor: true, worker: true, explorer: true, researcher: true });
   assert.deepEqual(plain(RP.priceRow("opus")), ["", "model not set"], "nothing was stored");
   assert.equal(RP.setModels({ opus: "x".repeat(128) }), true, "128 chars is the limit");
   assert.equal(RP.setModels({}), true, "empty map is a no-op");
@@ -858,6 +865,7 @@ test("price row DOM is one text node plus one strong, built without parsing mark
   const vertexId = "claude-opus-4-1@20250805";
   RP.setModels({ opus: vertexId, worker: "claude-haiku-4-5", explorer: "mystery" });
   RP.apply("claude-code");
+  RP.setSeen({ opus: true, advisor: true, worker: true, explorer: true, researcher: true });
   for (const slot of SLOTS) {
     const el = priceEls[slot];
     assert.equal(el.children.length, 2, slot + ": exactly two children");
@@ -898,6 +906,7 @@ test("hint keyword order: the first hintRoles entry found wins, not the first wo
 test("claude-code price rows read exactly: no list price, and model not set", () => {
   const RP = loadProfiles();
   RP.apply("claude-code");
+  RP.setSeen({ opus: true, advisor: true, worker: true, explorer: true, researcher: true });
   const text = (slot) => {
     const row = RP.priceRow(slot);
     return (row[0] ? row[0] + " " : "") + row[1];
@@ -913,6 +922,7 @@ test("claude-code price rows read exactly: no list price, and model not set", ()
 test("claude-code price rows never carry a stray or doubled list price label", () => {
   const RP = loadProfiles();
   RP.apply("claude-code");
+  RP.setSeen({ opus: true, advisor: true, worker: true, explorer: true, researcher: true });
   const SLOT_NAMES = ["opus", "advisor", "worker", "explorer", "researcher"];
   const text = (slot) => {
     const row = RP.priceRow(slot);
@@ -938,5 +948,27 @@ test("claude-code price rows never carry a stray or doubled list price label", (
       "unset row is plain"
     );
   }
+  RP.apply("cursor");
+});
+
+test("claude-code: an empty slot reads not used yet until its role is seen", () => {
+  const RP = loadProfiles();
+  RP.apply("claude-code");
+  assert.deepEqual(plain(RP.priceRow("advisor")), ["", "not used yet"], "never seen");
+  assert.equal(RP.setSeen({ advisor: true }), true);
+  assert.deepEqual(plain(RP.priceRow("advisor")), ["", "model not set"], "seen, no model");
+  assert.equal(RP.setModels({ worker: "gpt-5" }), true);
+  assert.equal(RP.setSeen({ worker: true }), true);
+  assert.deepEqual(plain(RP.priceRow("worker")), ["no", "list price"], "seen, no list price");
+  assert.deepEqual(plain(RP.priceRow("explorer")), ["", "not used yet"], "unseen stays unused");
+  assert.equal(RP.setSeen({}), true);
+  assert.deepEqual(
+    plain(RP.priceRow("advisor")),
+    ["", "not used yet"],
+    "a new session clears seen"
+  );
+  assert.equal(RP.setSeen({ advisor: "yes" }), false, "non-boolean refused");
+  assert.equal(RP.setSeen({ bogus: true }), false, "unknown slot refused");
+  assert.equal(RP.setSeen(null), false);
   RP.apply("cursor");
 });
