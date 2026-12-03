@@ -223,10 +223,13 @@ async function main() {
     assert.strictEqual(st1.ingest.sessions, 1);
     assert.strictEqual(st1.drift.unparsed, 0);
     assert.strictEqual(st1.models.opus, "claude-opus-5-5");
+    assert.strictEqual(st1.seen.explorer, true, "the first session used the Explore slot");
+    assert.strictEqual(st1.seen.advisor, false, "no planner in the first session");
     assert.strictEqual((await alertsOf(port)).length, 0, "the replay raised no alert");
     assert.strictEqual(toasts.length, 0, "the replay raised no toast");
     assert.ok(!stream.text().includes("event: alert"), "no alert on the stream during replay");
-    assert.ok(stream.text().includes("event: models"), "the model map was published");
+    // the stream is a separate connection: wait for its bytes, the HTTP replies can land first
+    await waitFor(() => stream.text().includes("event: models"), "the published model map");
 
     // selecting the same project again replays again, still silently
     assert.strictEqual((await post(port, "/api/select", { id: proj.id })).status, 200);
@@ -309,7 +312,15 @@ async function main() {
       "the new session's replay raised no alert"
     );
     assert.strictEqual(toasts.length, 2);
-    assert.strictEqual((await get(port, "/api/status")).json.ingest.sessions, 2);
+    const st2 = (await get(port, "/api/status")).json;
+    assert.strictEqual(st2.ingest.sessions, 2);
+    assert.strictEqual(st2.seen.advisor, true, "the new session used the planner");
+    assert.strictEqual(st2.seen.explorer, false, "seen does not carry over a new session");
+    await waitFor(() => {
+      const afterReset = stream.text().slice(stream.text().lastIndexOf("event: reset"));
+      const last = afterReset.split("event: models").pop();
+      return last.includes('"seen":{') && last.includes('"advisor":true');
+    }, "a models event that carries seen");
     const resetBody = stream.text().slice(stream.text().lastIndexOf("event: reset"));
     assert.ok(
       resetBody.includes('"source":"claude-code"') &&
@@ -325,6 +336,7 @@ async function main() {
     const late = openStream(port);
     await waitFor(() => late.text().includes("event: hello"), "late hello");
     assert.ok(late.text().includes('"models":{'), "hello carries the models");
+    await waitFor(() => late.text().includes('"advisor":true'), "seen in the late hello");
     seen.push({ label: "SSE late", text: late.text() });
     late.close();
     const claudeSse = stream.text().slice(stream.text().indexOf("event: reset"));

@@ -194,6 +194,7 @@ test("inherit with a known parent sets a priced model through setModels", () => 
 test("an unknown alias stays unset and shows model not set", () => {
   const RP = loadProfiles();
   RP.apply("claude-code");
+  RP.setSeen({ worker: true });
   const id = resolveModelAlias("fable");
   assert.equal(id, "");
   assert.equal(RP.setModels({ worker: id }), true, "empty string clears a slot");

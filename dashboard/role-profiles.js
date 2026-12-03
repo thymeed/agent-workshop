@@ -321,6 +321,8 @@
     explorer: "",
     researcher: ""
   };
+  /* Slots whose role has been seen this session (setSeen). Empty means "not used yet". */
+  var ccSeen = {};
 
   var activeId = "cursor";
 
@@ -434,7 +436,7 @@
   function priceRowFor(p, slot) {
     if (p.prices) return p.prices[slot].slice();
     var model = p.models[slot];
-    if (!model) return ["", "model not set"];
+    if (!model) return ccSeen[slot] ? ["", "model not set"] : ["", "not used yet"];
     var info = listPriceInfo(model);
     if (!info) return ["no", "list price"];
     var e = info.entry;
@@ -521,6 +523,26 @@
     /** Price row [text, strong text] a slot shows under the active profile. */
     priceRow: function (slot) {
       return SLOT_KEYS.indexOf(slot) >= 0 ? priceRowFor(snapshotFor(activeId), slot) : null;
+    },
+
+    /** Slot -> true once its role was seen this session; replaces the whole map. */
+    setSeen: function (map) {
+      if (!map || typeof map !== "object" || Array.isArray(map)) return false;
+      var keys = Object.keys(map);
+      for (var i = 0; i < keys.length; i++) {
+        if (SLOT_KEYS.indexOf(keys[i]) < 0) return false;
+        if (typeof map[keys[i]] !== "boolean") return false;
+      }
+      ccSeen = {};
+      keys.forEach(function (k) {
+        ccSeen[k] = map[k];
+      });
+      snapshots["claude-code"] = null;
+      tableSets["claude-code"] = null;
+      if (activeId === "claude-code") {
+        updatePrices(snapshotFor("claude-code"));
+      }
+      return true;
     },
 
     /**
