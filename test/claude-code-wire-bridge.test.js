@@ -278,6 +278,20 @@ async function main() {
     assert.strictEqual(failedRow.failed, true, "a failed child row carries the error-sound flag");
     assert.notStrictEqual(failedRow.replay, true, "a live row is not a replay row");
 
+    // a planner delegated with no model must still publish seen; the model map did not change
+    const beforePlanner = stream.text().length;
+    const modelsBefore = (await get(port, "/api/status")).json.models;
+    assert.strictEqual(modelsBefore.advisor, "", "no planner model yet");
+    assert.strictEqual((await get(port, "/api/status")).json.seen.advisor, false);
+    fs.appendFileSync(session1, L.assistant([L.agentCall("toolu_p", "planner")]) + "\n");
+    await waitFor(() => {
+      const add = stream.text().slice(beforePlanner);
+      return add.includes("event: models") && add.includes('"advisor":true');
+    }, "a models event when only seen changed");
+    const stP = (await get(port, "/api/status")).json;
+    assert.strictEqual(stP.seen.advisor, true, "a planner with no model is seen");
+    assert.deepStrictEqual(stP.models, modelsBefore, "the model map is unchanged");
+
     // ---- a newer session clears and replays; its finished child is a replay, so no alert ----
     const resetsBefore = (stream.text().match(/event: reset/g) || []).length;
     const session2 = path.join(PROJECT_DIR, SESSION_2 + ".jsonl");
