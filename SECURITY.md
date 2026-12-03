@@ -40,6 +40,11 @@ server component, no telemetry, and no outbound network calls.
 - **Event log is local and short-lived.** It lives in the OS app-data profile, never
   the repository, is mode `0o600` in a `0o700` directory on POSIX, and entries older
   than 30 days are pruned on start.
+- **Claude Code command previews are redacted before display.** A Bash call with no
+  description shows the first line of its command, after the same redactor, with local
+  folder paths hidden, cut to 72 characters. The check is best effort: a secret in a
+  format the redactor does not know shows there, and so can part of a folder name with a
+  space in a path that is neither quoted nor escaped.
 - **Alerts carry no content.** Desktop and in-app alerts include agent name and
   status only — never prompt text, file paths, or file contents.
 - **Electron renderer is locked down.** `nodeIntegration: false`,

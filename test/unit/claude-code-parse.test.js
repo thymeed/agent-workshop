@@ -195,10 +195,10 @@ test("SYNTHETIC: usage rides the first row of a line only; usage-only line gets 
   assert.ok(!JSON.stringify([rows, bare]).includes("SECRET"));
 });
 
-test("SYNTHETIC: tool rows keep kind and path, drop commands, patterns and prompts", () => {
+test("SYNTHETIC: tool rows keep kind and path, drop patterns and prompts", () => {
   const state = P.createState();
   const tools = [
-    { type: "tool_use", id: "t1", name: "Bash", input: { command: "curl SECRET-CMD" } },
+    { type: "tool_use", id: "t1", name: "Bash", input: {} },
     { type: "tool_use", id: "t2", name: "Read", input: { file_path: "/a/b.js" } },
     { type: "tool_use", id: "t3", name: "Grep", input: { pattern: "SECRET-PATTERN" } },
     { type: "tool_use", id: "t4", name: "mcp__x__thing", input: { q: "SECRET-Q" } }
@@ -1266,7 +1266,8 @@ test("SYNTHETIC: promptTokens is the running maximum of the request, never the c
   assert.ok(usage[2].promptTokens > 100000);
 });
 
-/* SYNTHETIC: the Commands column shows the Bash call's own description, never its command. */
+/* SYNTHETIC: the Commands column shows the Bash call's own description; without one, a short
+   preview of the command, redacted first. */
 const bashDetail = (input) => {
   const rows = toolRows("Bash", input);
   assert.equal(rows.length, 1);
@@ -1274,7 +1275,7 @@ const bashDetail = (input) => {
   return rows[0].activity.detail;
 };
 
-test("SYNTHETIC: a Bash description reaches activity.detail; the command never does", () => {
+test("SYNTHETIC: with a Bash description, the command is not shown", () => {
   const rows = toolRows("Bash", {
     command: "curl -H x RAW-COMMAND-TEXT",
     description: "List the test files"
@@ -1282,20 +1283,133 @@ test("SYNTHETIC: a Bash description reaches activity.detail; the command never d
   assert.equal(rows[0].activity.kind, "run");
   assert.equal(rows[0].activity.detail, "List the test files");
   assert.ok(!JSON.stringify(rows).includes("RAW-COMMAND-TEXT"), JSON.stringify(rows));
-  // a command alone gives no detail and still never leaks
-  const bare = toolRows("Bash", { command: "echo RAW-COMMAND-TEXT" });
-  assert.equal(bare[0].activity.detail, "");
-  assert.ok(!JSON.stringify(bare).includes("RAW-COMMAND-TEXT"));
 });
 
-test("SYNTHETIC: a missing or non-string Bash description gives an empty detail", () => {
-  for (const description of [undefined, null, 42, true, ["List files"], { a: "List files" }]) {
-    const input = { command: "ls" };
+test("SYNTHETIC: without a usable description the detail is a preview of the command", () => {
+  for (const description of [undefined, null, 42, true, ["List files"], "", "   "]) {
+    const input = { command: "npm test -- --watch" };
     if (description !== undefined) input.description = description;
-    assert.equal(bashDetail(input), "", JSON.stringify(description));
+    assert.equal(bashDetail(input), "npm test -- --watch", JSON.stringify(description));
   }
-  assert.equal(bashDetail({ command: "ls", description: "" }), "");
-  assert.equal(bashDetail({ command: "ls", description: "   " }), "");
+  for (const command of [undefined, null, 42, ["ls"], "", "  \n  "]) {
+    assert.equal(bashDetail({ command }), "", JSON.stringify(command));
+  }
+});
+
+test("SYNTHETIC: a command preview is redacted before it is cut or split into lines", () => {
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  const zw = String.fromCharCode(0x200b);
+  const cases = [
+    "echo " + key,
+    "echo sk-" + zw + key.slice(3),
+    "x".repeat(65) + " " + key,
+    'curl -H "Authorization: Bearer ' + key + '" https://example.invalid'
+  ];
+  for (const command of cases) {
+    const rows = toolRows("Bash", { command });
+    const d = rows[0].activity.detail;
+    assert.ok(d.length <= 72, d);
+    assert.ok(!JSON.stringify(rows).includes("Kq7Zp2"), d);
+    assert.ok(!d.includes("sk-"), d);
+  }
+  const pem = "echo '-----BEGIN PRIVATE KEY-----\nMIIEsecretbody\n-----END PRIVATE KEY-----'";
+  assert.equal(bashDetail({ command: pem }), "echo '[REDACTED]'");
+});
+
+test("SYNTHETIC: a command preview is the first line only, cut to 72", () => {
+  const preview = (command) => bashDetail({ command });
+  assert.equal(preview("\n\n  git   status\t-s\nrm file"), "git status -s");
+  assert.equal(preview("cat > out.txt <<'EOF'\nfile body text\nEOF"), "cat > out.txt <<'EOF'");
+  assert.equal(
+    preview("npm run build \\\r\n  --if-present\necho done"),
+    "npm run build --if-present"
+  );
+  assert.equal(preview("c".repeat(100)), "c".repeat(71) + "…");
+  assert.equal(preview("sort < in.txt > out.txt"), "sort < in.txt > out.txt");
+});
+
+test("SYNTHETIC: a command preview shows no local folder path", () => {
+  const preview = (command) => bashDetail({ command });
+  const bs = String.fromCharCode(92);
+  const win = ["C:", "Users", "Ada Lane", "notes.txt"].join(bs);
+  const posix = "/" + "home/ada/proj/a.js";
+  assert.equal(preview('type "' + win + '"'), 'type "[path]"');
+  assert.equal(preview("cat " + posix + " | wc -l"), "cat [path] | wc -l");
+  assert.equal(preview("node --dir=" + posix), "node --dir=[path]");
+  assert.equal(preview("gcc -I" + posix + " x.c"), "gcc [path] x.c");
+  assert.equal(preview("cat ../" + "Users/ada/a.js"), "cat [path]");
+  assert.equal(preview("cd " + "/c/" + "Users/ada"), "cd [path]");
+  assert.equal(preview("ls ~/proj"), "ls [path]");
+  assert.equal(preview("cp '" + "/" + "home/ada lane/x' ."), "cp '[path]' .");
+  assert.equal(preview("node --test test/a.js > /dev/null"), "node --test test/a.js > [path]");
+  assert.equal(preview("git log HEAD~2..HEAD"), "git log HEAD~2..HEAD");
+});
+
+test("SYNTHETIC: a URL in a command preview keeps only what a tool URL would keep", () => {
+  const url = "https://user:pw9secret@example.invalid/hooks/T0K3NvalueXY?x=qq9";
+  assert.equal(bashDetail({ command: "curl " + url }), "curl https://example.invalid/hooks");
+  assert.equal(bashDetail({ command: "psql postgres://u:pw9secret@db.invalid/app" }), "psql [url]");
+});
+
+test("SYNTHETIC: a path that is quoted only in part hides the rest of its word", () => {
+  const preview = (command) => bashDetail({ command });
+  const users = "/" + "Users/";
+  const home = "/" + "home/";
+  assert.equal(preview("cd " + users + "'Ada Lane'/proj"), "cd [path]");
+  assert.equal(
+    preview('echo "it' + "'s " + home + 'Ada Lane/x" ok'),
+    'echo "it' + "'s [path]" + '" ok'
+  );
+  assert.equal(preview("cat " + home + '"Ada Lane"/x | wc -l'), "cat [path] | wc -l");
+  assert.equal(preview('cd "' + home + "Ada Lane"), 'cd "[path]');
+  assert.equal(preview("bash -c 'cd " + home + "ada && npm test'"), "bash -c 'cd [path]'");
+});
+
+test("SYNTHETIC: a drive-letter path outside a home folder is hidden, with either slash", () => {
+  const bs = String.fromCharCode(92);
+  const parts = ["D:", "work", "proj", "notes.txt"];
+  assert.equal(bashDetail({ command: "type " + parts.join(bs) }), "type [path]");
+  assert.equal(bashDetail({ command: "cat " + parts.join("/") }), "cat [path]");
+});
+
+test("SYNTHETIC: a quoted one-level path is hidden", () => {
+  assert.equal(bashDetail({ command: 'ls "/opt"' }), 'ls "[path]"');
+});
+
+test("SYNTHETIC: a CR alone ends the first line of a command preview", () => {
+  const command = "echo one" + String.fromCharCode(13) + "cat second";
+  assert.equal(bashDetail({ command }), "echo one");
+});
+
+test("SYNTHETIC: a key split by a line continuation is redacted whole", () => {
+  const bs = String.fromCharCode(92);
+  const cr = String.fromCharCode(13);
+  const nl = String.fromCharCode(10);
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  for (const eol of [nl, cr + nl]) {
+    const command = "echo " + key.slice(0, 9) + bs + eol + key.slice(9);
+    assert.equal(bashDetail({ command }), "echo [REDACTED]");
+  }
+});
+
+test("SYNTHETIC: the cut never leaves half of a surrogate pair", () => {
+  const face = String.fromCodePoint(0x1f600);
+  const detail = bashDetail({ command: "echo e" + face.repeat(40) });
+  assert.equal(detail, "echo e" + face.repeat(32) + "…");
+});
+
+test("SYNTHETIC: an invisible character before a line break does not stop the join", () => {
+  const bs = String.fromCharCode(92);
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  const gap = bs + String.fromCharCode(0x200b) + String.fromCharCode(10);
+  const command = "echo " + key.slice(0, 9) + gap + key.slice(9);
+  assert.equal(bashDetail({ command }), "echo [REDACTED]");
+});
+
+test("SYNTHETIC: a long Bash description is not cut inside a surrogate pair", () => {
+  const face = String.fromCodePoint(0x1f600);
+  const detail = bashDetail({ description: "ab" + face.repeat(60) });
+  assert.equal(detail, "ab" + face.repeat(34) + String.fromCharCode(0x2026));
 });
 
 test("SYNTHETIC: only Bash carries a detail; other tools keep an empty one", () => {
@@ -1483,6 +1597,28 @@ test("SYNTHETIC: a Bash description drops every character that draws nothing bef
     const command = "echo " + key.slice(0, 5) + String.fromCodePoint(point) + key.slice(5);
     const detail = toolRows("Bash", { description: command })[0].activity.detail;
     assert.equal(detail, "echo [REDACTED]", point.toString(16));
+  }
+});
+
+test("SYNTHETIC: a command preview drops every character that draws nothing before redacting", () => {
+  const bs = String.fromCharCode(92);
+  const nl = String.fromCharCode(10);
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  const head = "echo " + key.slice(0, 5);
+  const tail = key.slice(5);
+  const points = [0x34f, 0x115f, 0x1160, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xe0000, 0xe0041, 0xe007f];
+  for (const point of points) {
+    const hide = String.fromCodePoint(point);
+    const commands = [
+      head + hide + tail,
+      /* between a continuation backslash and its newline: the join needs it gone first */
+      head + bs + hide + nl + tail
+    ];
+    /* the two halves of one character, joined only by the continuation: gone after the join */
+    if (hide.length === 2) commands.push(head + hide[0] + bs + nl + hide[1] + tail);
+    for (const command of commands) {
+      assert.equal(bashDetail({ command }), "echo [REDACTED]", point.toString(16));
+    }
   }
 });
 
