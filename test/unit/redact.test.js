@@ -1469,8 +1469,8 @@ test("a value inside a JSON string ends at a line break and the next line is kep
     "{" + EQ + "name" + EQ + ": " + EQ + "Cookie" + EQ + ", " + EQ + "value" + EQ + ": " + EQ + v;
   for (const brk of ["\n", "\r"]) {
     const rest = brk + "next line" + EQ + "}";
-    /* An escaped key needs its closing quote on the same line, so nothing changes. */
-    assert.equal(redactString(key(CRED1) + rest), key(CRED1) + rest, JSON.stringify(brk));
+    /* A value cut off before its closing quote is redacted up to the line break. */
+    assert.equal(redactString(key(CRED1) + rest), key(RED) + rest, JSON.stringify(brk));
     assert.equal(redactString(har(CRED2) + rest), har(RED) + rest, JSON.stringify(brk));
   }
 });
@@ -1499,4 +1499,182 @@ test("a plain Proxy-Authorization header keeps its scheme word", () => {
     redactString("Proxy-Authorization: Basic " + CRED1),
     "Proxy-Authorization: Basic [REDACTED]"
   );
+});
+
+/* Shapes the key-name rules missed (#70). */
+const NL = String.fromCharCode(10);
+const CR = String.fromCharCode(13);
+const escPair = (key, value) => "{" + EQ + key + EQ + ": " + EQ + value + EQ + "}";
+const escOpen = (key, value) => "{" + EQ + key + EQ + ": " + EQ + value;
+
+function assertEach(cases) {
+  for (const [input, want] of cases) {
+    assert.equal(redactString(input), want, JSON.stringify(input));
+    assert.equal(redactString(want), want, "second pass: " + JSON.stringify(want));
+  }
+}
+
+test("an escaped JSON key from the older key list is redacted and the escapes are kept", () => {
+  const keys = ["password", "passwd", "api_key", "secret", "token", "access_token", "auth_token"];
+  assertEach(keys.map((key) => [escPair(key, CRED1), escPair(key, RED)]));
+});
+
+test("a plain token label is redacted, with = or a colon, quoted or not", () => {
+  assertEach([
+    ["token: " + CRED1, "token: " + RED],
+    ["token=" + CRED2, "token=" + RED],
+    ["export TOKEN=" + CRED3, "export TOKEN=" + RED],
+    ['token: "' + CRED1 + '"', 'token: "' + RED + '"'],
+    ["token='" + CRED2 + "' next", "token='" + RED + "' next"],
+    ["token=" + CRED3 + " next", "token=" + RED + " next"],
+    ["token=Basic " + CRED1, "token=Basic " + RED],
+    ["token: Bearer " + CRED2, "token: Bearer " + RED],
+    ["Token: " + CRED3, "Token: " + RED],
+    /* a plain word, so no other rule masks it and only the spaced label form can */
+    ["token = helloworld next", "token = " + RED + " next"],
+    ["X-Acme-Token: " + CRED1, "X-Acme-Token: " + RED]
+  ]);
+});
+
+test("a Digest list in escaped quotes inside a JSON string is redacted and keeps the scheme", () => {
+  const input =
+    '{"h":"Authorization=' +
+    EQ +
+    "Digest username=" +
+    EQ +
+    "u" +
+    EQ +
+    ", response=" +
+    EQ +
+    "helloworld" +
+    EQ +
+    '"}';
+  assert.equal(JSON.parse(input).h, 'Authorization="Digest username="u", response="helloworld"');
+  const out = redactString(input);
+  assert.ok(!out.includes("helloworld"), out);
+  assert.ok(out.includes("Authorization=" + EQ + "Digest [REDACTED]"), out);
+});
+
+test("words that only contain token are not a token label", () => {
+  for (const s of [
+    "tokens: 100",
+    "max_tokens=500",
+    "tokenizer: fast",
+    "next_token_id: 5",
+    "the token is shown in the title",
+    "query token= without question mark"
+  ]) {
+    assert.equal(redactString(s), s);
+  }
+});
+
+test("curl -b and --cookie redact a name=value cookie argument", () => {
+  assertEach([
+    ["curl -b session=" + CRED1 + " https://h", "curl -b " + RED + " https://h"],
+    ["curl --cookie session=" + CRED2 + " https://h", "curl --cookie " + RED + " https://h"],
+    ["curl -sSb session=" + CRED3 + " https://h", "curl -sSb " + RED + " https://h"],
+    ["curl -bsession=" + CRED1 + " https://h", "curl -b" + RED + " https://h"],
+    [
+      'curl -b "session=' + CRED2 + "; a=" + CRED3 + '" https://h',
+      'curl -b "' + RED + '" https://h'
+    ],
+    ["curl -b jar.txt -u user:" + CRED1, "curl -b jar.txt -u " + RED]
+  ]);
+});
+
+test("a curl cookie file, a cookie jar and -b outside curl are left alone", () => {
+  for (const s of [
+    "curl -b cookies.txt https://h",
+    "curl --cookie cookies.txt https://h",
+    "curl --cookie-jar out=1.txt https://h",
+    "git checkout -b topic=1"
+  ]) {
+    assert.equal(redactString(s), s);
+  }
+});
+
+test("a $'...' or $\"...\" argument to curl -u is redacted to its closing quote", () => {
+  assertEach([
+    ["curl -u $'u:" + CRED1 + "' https://h", "curl -u $'" + RED + "' https://h"],
+    ["curl --user $'u:" + CRED2 + "' https://h", "curl --user $'" + RED + "' https://h"],
+    ["curl -u $'u:ab" + BS + "'" + CRED3 + "' https://h", "curl -u $'" + RED + "' https://h"],
+    ['curl -u $"u:' + CRED1 + '" https://h', 'curl -u $"' + RED + '" https://h'],
+    ["curl -b $'session=" + CRED2 + "' https://h", "curl -b $'" + RED + "' https://h"],
+    ['curl -u "u:ab' + EQ + CRED3 + '" https://h', 'curl -u "' + RED + '" https://h']
+  ]);
+});
+
+test("an escaped JSON value cut off before its closing quote is redacted to the line end", () => {
+  assertEach([
+    [escOpen("x-token", CRED1) + NL + "tail", escOpen("x-token", RED) + NL + "tail"],
+    [escOpen("password", CRED2) + CR + NL + "tail", escOpen("password", RED) + CR + NL + "tail"],
+    [escOpen("token", CRED3), escOpen("token", RED)],
+    [
+      escOpen("Authorization", "Basic " + CRED1) + NL + "tail",
+      escOpen("Authorization", "Basic " + RED) + NL + "tail"
+    ]
+  ]);
+  for (const s of [escOpen("x-token", "") + NL + "tail", escOpen("password", "")]) {
+    assert.equal(redactString(s), s);
+  }
+});
+
+test("curl right after any JSON-escaped control character or space is a curl command", () => {
+  const escapes = ["r", "f", "b", "u000a", "u000D", "u0009", "u0020"];
+  assertEach(
+    escapes.map((e) => [
+      '{"c":"a' + BS + e + "curl -u user:" + CRED1 + ' x"}',
+      '{"c":"a' + BS + e + "curl -u " + RED + ' x"}'
+    ])
+  );
+  const letter = '{"c":"a' + BS + "u0041curl -u user:" + CRED2 + ' x"}';
+  assert.equal(redactString(letter), letter);
+});
+
+test("a value in escaped quotes inside a JSON string is redacted and the JSON stays valid", () => {
+  for (const label of ["token=", "token: ", "secret=", "password=", "Authorization="]) {
+    for (const quote of [BS + '"', BS + BS + BS + '"']) {
+      const input = '{"c":"export ' + label + quote + CRED1 + quote + '"}';
+      JSON.parse(input);
+      const out = redactString(input);
+      assert.equal(out, '{"c":"export ' + label + quote + RED + quote + '"}');
+      JSON.parse(out);
+    }
+  }
+  const digest = redactString('{"c":"Authorization=' + BS + '"Digest response=' + CRED2 + '"}');
+  assert.ok(!digest.includes(CRED2), digest);
+  /* a backslash that does not escape a quote is still part of the value */
+  assert.equal(redactString("password=ab" + BS + CRED3), "password=" + RED);
+  assert.equal(redactString("token=ab" + BS + CRED3), "token=" + RED);
+});
+
+test("every word of a quoted value after a label is redacted", () => {
+  const Q = '"';
+  for (const label of ["token: ", "token=", "password=", "secret: ", "api_key="]) {
+    for (const quote of [Q, "'", EQ]) {
+      const out = redactString("x " + label + quote + CRED1 + " two " + CRED2 + quote + " end");
+      assert.equal(out, "x " + label + quote + RED + quote + " end");
+    }
+  }
+  assert.equal(
+    redactString("password=" + Q + CRED1 + " don't " + CRED2 + Q),
+    "password=" + Q + RED + Q
+  );
+  /* text after the closing quote stays */
+  assert.equal(
+    redactString("password=" + Q + CRED1 + Q + " next words"),
+    "password=" + Q + RED + Q + " next words"
+  );
+});
+
+test("an escaped JSON value cut off before the outer closing quote is redacted", () => {
+  const Q = '"';
+  for (const name of ["token", "password", "x-token", "Authorization"]) {
+    const scheme = name === "Authorization" ? "Basic " : "";
+    const wrap = (value) =>
+      "{" + Q + "c" + Q + ":" + Q + "x " + EQ + name + EQ + ": " + EQ + scheme + value + Q + "}";
+    const out = redactString(wrap(CRED1));
+    assert.equal(out, wrap(RED));
+    JSON.parse(out);
+  }
 });
