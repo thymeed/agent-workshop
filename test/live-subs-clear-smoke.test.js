@@ -5,6 +5,7 @@
  *  - a Reconnect resets the page and the bridge resends its backlog: the same three stay at
  *    Runs 3, and one new subagent makes Runs 4 (a resent row is not a new run);
  *  - a /clear (a newer session file) resets the subs count to zero through the bridge's reset;
+ *    the session chip then reads "New session · waiting for first reply", not the old times;
  *  - two subagents of the new session are counted in Runs too, so Runs is 4 + 2 = 6. The count
  *    is a running sum: the earlier session's 4 are not a ceiling for the new session.
  * Browser profile, planted home and tmp folder live under .scratch/test-tmp (never system temp).
@@ -121,8 +122,23 @@ async function main() {
     assert.strictEqual(runs1b, 4, `after Reconnect and one new child: Runs ${runs1b}, want 4`);
 
     // ---- /clear: a newer session file; the bridge resets the page ----
+    const chip = () =>
+      page.evaluate(() =>
+        document.getElementById("hudSession").hidden
+          ? ""
+          : document.getElementById("hudSessionValue").textContent
+      );
+    await waitUntil(
+      async () => /^Live · started \d\d:\d\d · last row \d\d:\d\d$/.test(await chip()),
+      "the session chip shows the first session's times"
+    );
     fs.writeFileSync(path.join(PROJ, "fresh.jsonl"), head.replace(L.SESSION, "fresh") + "\n");
     await waitUntil(async () => (await subs()) === 0, "subs reset after the /clear");
+    // the header-only file is the /clear shape: the chip drops the previous session's times
+    await waitUntil(
+      async () => (await chip()) === "New session · waiting for first reply",
+      "the session chip shows the new session after the /clear"
+    );
     await sleep(2000); // the new session is caught up before its subagents appear
 
     // ---- new session: two live subagents must count in Runs ----

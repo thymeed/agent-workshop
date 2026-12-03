@@ -563,7 +563,7 @@ test("hold: a session that alternates as newest never switches; one that stays 5
   const a = path.join(dir, "a.jsonl");
   const b = path.join(dir, "b.jsonl");
   fs.writeFileSync(a, L.slice(0, 3).join("\n") + "\n");
-  fs.writeFileSync(b, L.slice(0, 4).join("\n") + "\n");
+  fs.writeFileSync(b, L.slice(0, 8).join("\n") + "\n"); // b has a turn: an ordinary session
   const newer = (f, o) => fs.utimesSync(f, new Date(2026, 3, o), new Date(2026, 3, o));
   newer(a, 1);
   newer(b, 1);
@@ -1621,7 +1621,7 @@ test("facts: waiting covers a child hold, a meta wait and a session hold", () =>
   const a = path.join(d3, "a.jsonl");
   const b = path.join(d3, "b.jsonl");
   fs.writeFileSync(a, parentLines().slice(0, 3).join("\n") + "\n");
-  fs.writeFileSync(b, parentLines().slice(0, 4).join("\n") + "\n");
+  fs.writeFileSync(b, parentLines().slice(0, 8).join("\n") + "\n"); // b has a turn
   fs.utimesSync(a, new Date(2026, 3, 1), new Date(2026, 3, 1));
   fs.utimesSync(b, new Date(2026, 3, 1), new Date(2026, 3, 1));
   const clock = mkClock();
@@ -1672,7 +1672,7 @@ test("catch-up polls do not advance the session hold", () => {
   const a = path.join(dir, "a.jsonl");
   const b = path.join(dir, "b.jsonl");
   fs.writeFileSync(a, parentLines().slice(0, 3).join("\n") + "\n");
-  fs.writeFileSync(b, parentLines().slice(0, 4).join("\n") + "\n");
+  fs.writeFileSync(b, parentLines().slice(0, 8).join("\n") + "\n"); // b has a turn
   fs.utimesSync(a, new Date(2026, 3, 1), new Date(2026, 3, 1));
   fs.utimesSync(b, new Date(2026, 3, 1), new Date(2026, 3, 1));
   const clock = mkClock();
@@ -2101,7 +2101,7 @@ test("#49 /clear: a newer session that opens with the /clear line is switched to
 
 test("#49 /clear: a newer session without a complete /clear line in its head still waits the hold", () => {
   const cases = {
-    "no /clear line": parentLines().slice(0, 2).join("\n") + "\n",
+    "no /clear line, a turn": parentLines().slice(0, 8).join("\n") + "\n",
     "/clear line not ended yet": CL.localCommandCaveat() + "\n" + CL.clearCommand(),
     "/clear with real text":
       CL.userTurn(JSON.parse(CL.clearCommand()).message.content + " task") + "\n"
@@ -2120,10 +2120,11 @@ test("#49 /clear: a newer session without a complete /clear line in its head sti
 });
 
 test("#49 /clear: a /clear line that completes while the hold runs switches on that poll", () => {
-  const { ing, b, clock } = clearProject(CL.localCommandCaveat() + "\n");
+  const clear = CL.clearCommand();
+  const { ing, b, clock } = clearProject(CL.localCommandCaveat() + "\n" + clear.slice(0, 10));
   ing.poll();
-  assert.equal(ing.stats().sessions, 1, "caveat only: hold");
-  fs.appendFileSync(b, CL.clearCommand() + "\n");
+  assert.equal(ing.stats().sessions, 1, "caveat and a cut-off line: hold");
+  fs.appendFileSync(b, clear.slice(10) + "\n");
   fs.utimesSync(b, new Date(2026, 3, 3), new Date(2026, 3, 3));
   clock.advance();
   ing.poll();
@@ -2135,4 +2136,84 @@ test("#49 /clear: a /clear line past the checked head does not skip the hold", (
   const { ing } = clearProject(filler + CL.clearCommand() + "\n");
   ing.poll();
   assert.equal(ing.stats().sessions, 1, "only the first 64 KB are checked");
+});
+
+/* #49 /clear, the shape #67 recorded: the newer file holds header lines only, no turns and no
+   /clear line. It is switched to on the poll that sees it, so the bridge resets the page then. */
+const headerLine = (id) =>
+  JSON.stringify({ type: "user", cwd: "/w", sessionId: id, timestamp: "2026-04-02T10:00:00.000Z" });
+
+function holdsFor(ing, b, clock, name) {
+  for (let i = 1; i <= I.HOLD_POLLS - 1; i++) {
+    ing.poll();
+    assert.equal(ing.stats().sessions, 1, name + ": led " + i + " poll(s)");
+    assert.equal(ing.stats().waiting, true, name + ": the hold is pending");
+    fs.utimesSync(b, new Date(2026, 3, 2 + i), new Date(2026, 3, 2 + i));
+    clock.advance();
+  }
+  ing.poll();
+  assert.equal(ing.stats().sessions, 2, name + ": the 5th poll switches");
+}
+
+test("#49 /clear: a header-only newer session (the #67 /clear shape) is switched to on the first poll", () => {
+  const cases = {
+    "one header line": headerLine("fresh") + "\n",
+    "real header lines": parentLines().slice(0, 7).join("\n") + "\n",
+    "header lines, CRLF": parentLines().slice(0, 3).join("\r\n") + "\r\n"
+  };
+  for (const [name, head] of Object.entries(cases)) {
+    const { ing } = clearProject(head);
+    const rows = ing.poll();
+    assert.equal(ing.stats().sessions, 2, name + ": switched without the hold");
+    assert.equal(ing.stats().waiting, false, name + ": no session hold pending");
+    assert.deepEqual(rows, [], name + ": no rows from the header");
+  }
+});
+
+test("#49 /clear: a newer session with a turn, or not yet header-only, still waits the hold", () => {
+  const big = headerLine("x".repeat(70 * 1024)) + "\n";
+  const cases = {
+    "header and a turn": headerLine("fresh") + "\n" + CL.userTurn("task text") + "\n",
+    "real header and a turn": parentLines().slice(0, 8).join("\n") + "\n",
+    "empty file": "",
+    "header line not ended yet": headerLine("fresh"),
+    "header then a cut-off line": headerLine("fresh") + "\n" + CL.userTurn("task").slice(0, 12),
+    "a line that is not JSON": headerLine("fresh") + "\n" + "not json\n",
+    "header past the checked head": big,
+    "more header lines than are checked": (headerLine("fresh") + "\n").repeat(21)
+  };
+  for (const [name, head] of Object.entries(cases)) {
+    const { ing, b, clock } = clearProject(head);
+    holdsFor(ing, b, clock, name);
+  }
+});
+
+test("#49 /clear: an empty newer file that gains its header line is switched to on that poll", () => {
+  const { ing, b, clock } = clearProject("");
+  ing.poll();
+  assert.equal(ing.stats().sessions, 1, "empty: hold");
+  fs.appendFileSync(b, headerLine("fresh") + "\n");
+  fs.utimesSync(b, new Date(2026, 3, 3), new Date(2026, 3, 3));
+  clock.advance();
+  ing.poll();
+  assert.equal(ing.stats().sessions, 2, "the header line ends the hold");
+});
+
+test("#49 /clear: a header-only newer file reached through a link is not taken early", (t) => {
+  const dir = newProject();
+  const a = path.join(dir, "a.jsonl");
+  fs.writeFileSync(a, parentLines().slice(0, 3).join("\n") + "\n");
+  fs.utimesSync(a, new Date(2026, 3, 1), new Date(2026, 3, 1));
+  const ing = I.createClaudeCodeIngest({ projectDir: dir, now: mkClock() });
+  drain(ing);
+  const outside = path.join(newProject(), "real.jsonl");
+  fs.writeFileSync(outside, headerLine("fresh") + "\n");
+  try {
+    fs.symlinkSync(outside, path.join(dir, "b.jsonl"));
+  } catch (_e) {
+    t.skip("no symlink permission");
+    return;
+  }
+  ing.poll();
+  assert.equal(ing.stats().sessions, 1, "a link is never a session, header-only or not");
 });
