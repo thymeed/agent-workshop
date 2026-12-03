@@ -1365,6 +1365,22 @@ test("SYNTHETIC: a path that is quoted only in part hides the rest of its word",
   assert.equal(preview("bash -c 'cd " + home + "ada && npm test'"), "bash -c 'cd [path]'");
 });
 
+test("SYNTHETIC: a drive-letter path outside a home folder is hidden, with either slash", () => {
+  const bs = String.fromCharCode(92);
+  const parts = ["D:", "work", "proj", "notes.txt"];
+  assert.equal(bashDetail({ command: "type " + parts.join(bs) }), "type [path]");
+  assert.equal(bashDetail({ command: "cat " + parts.join("/") }), "cat [path]");
+});
+
+test("SYNTHETIC: a quoted one-level path is hidden", () => {
+  assert.equal(bashDetail({ command: 'ls "/opt"' }), 'ls "[path]"');
+});
+
+test("SYNTHETIC: a CR alone ends the first line of a command preview", () => {
+  const command = "echo one" + String.fromCharCode(13) + "cat second";
+  assert.equal(bashDetail({ command }), "echo one");
+});
+
 test("SYNTHETIC: a key split by a line continuation is redacted whole", () => {
   const bs = String.fromCharCode(92);
   const cr = String.fromCharCode(13);
@@ -1581,6 +1597,28 @@ test("SYNTHETIC: a Bash description drops every character that draws nothing bef
     const command = "echo " + key.slice(0, 5) + String.fromCodePoint(point) + key.slice(5);
     const detail = toolRows("Bash", { description: command })[0].activity.detail;
     assert.equal(detail, "echo [REDACTED]", point.toString(16));
+  }
+});
+
+test("SYNTHETIC: a command preview drops every character that draws nothing before redacting", () => {
+  const bs = String.fromCharCode(92);
+  const nl = String.fromCharCode(10);
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  const head = "echo " + key.slice(0, 5);
+  const tail = key.slice(5);
+  const points = [0x34f, 0x115f, 0x1160, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xe0000, 0xe0041, 0xe007f];
+  for (const point of points) {
+    const hide = String.fromCodePoint(point);
+    const commands = [
+      head + hide + tail,
+      /* between a continuation backslash and its newline: the join needs it gone first */
+      head + bs + hide + nl + tail
+    ];
+    /* the two halves of one character, joined only by the continuation: gone after the join */
+    if (hide.length === 2) commands.push(head + hide[0] + bs + nl + hide[1] + tail);
+    for (const command of commands) {
+      assert.equal(bashDetail({ command }), "echo [REDACTED]", point.toString(16));
+    }
   }
 });
 
