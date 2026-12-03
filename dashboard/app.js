@@ -1119,9 +1119,36 @@
       alreadySeen = hasSeenLiveEvent(ev);
       if (!alreadySeen) markSeenLiveEvent(ev);
     }
-    /* Claude Code replay rows (`replay: true` from the bridge) never count toward today's stats. */
+    /* Claude Code catch-up rows (`replay: true` from the bridge) count toward today's stats only
+       when dated today and not counted before (claimDailyRow); older rows and History replays do not. */
     var bridgeReplay = ev.replay === true;
-    var usageOpts = { skipDaily: alreadySeen || isReplay || bridgeReplay };
+    if (!isReplay) noteSessionRow(ev);
+    var countsDaily = false;
+    if (!isReplay && !alreadySeen) {
+      var evRole = ev.role || "parent";
+      var isDelegate = ev.kind === "delegates" || (ev.route === "delegates" && evRole !== "parent");
+      var evUsage = ev.usage || {};
+      var claimed = false;
+      if (ev.usage || ev.tokensDelta || isDelegate) {
+        var dailyKey = JSON.stringify([
+          ev.iso,
+          ev.role,
+          ev.type,
+          ev.message,
+          evUsage.model,
+          evUsage.in,
+          evUsage.out,
+          evUsage.cacheRead,
+          evUsage.cacheWrite
+        ]);
+        claimed =
+          !!AgentCards &&
+          typeof AgentCards.claimDailyRow === "function" &&
+          AgentCards.claimDailyRow(dailyKey, ev.iso);
+      }
+      countsDaily = !bridgeReplay || claimed;
+    }
+    var usageOpts = { skipDaily: !countsDaily };
     var skipTiming =
       !!opts.skipTiming || alreadySeen || liveSseBacklogReplay || !!ev.sseBacklog || bridgeReplay;
     /* The one motion gate. Backfill is silent: a bridge replay row and the SSE connect backlog (the
@@ -1136,15 +1163,7 @@
     var prevQuiet = quietLiveRows;
     if (skipMotion) quietLiveRows = true;
     try {
-      applyLiveEventBody(
-        ev,
-        isReplay,
-        alreadySeen,
-        bridgeReplay,
-        usageOpts,
-        skipTiming,
-        skipMotion
-      );
+      applyLiveEventBody(ev, isReplay, alreadySeen, countsDaily, usageOpts, skipTiming, skipMotion);
     } finally {
       quietLiveRows = prevQuiet;
     }
@@ -1154,11 +1173,12 @@
     ev,
     isReplay,
     alreadySeen,
-    bridgeReplay,
+    countsDaily,
     usageOpts,
     skipTiming,
     skipMotion
   ) {
+    var bridgeReplay = ev.replay === true;
     var role = ev.role || "parent";
     var cardRole =
       role === "parent"
@@ -1215,10 +1235,12 @@
       var key = role + ":" + (ev.source || "");
       if (!state.liveSubs[key] && role !== "parent" && role !== "advisor") {
         state.liveSubs[key] = true;
-        /* A Claude Code catch-up subagent shows in subs but is not one of today's runs (as its tokens).
-           A row already seen (a Reconnect or project pick resends the SSE backlog) is catch-up too. */
+        /* A catch-up subagent that does not count today (older, or already counted) shows in subs
+           but is not one of today's runs. A row already seen (a Reconnect or project pick resends
+           the SSE backlog) is catch-up too. */
         if (
-          (bridgeReplay || alreadySeen) &&
+          !isReplay &&
+          !countsDaily &&
           AgentCards &&
           typeof AgentCards.absorbBackfillSub === "function"
         ) {
@@ -1410,6 +1432,8 @@
       release: function () {
         if (AgentCards && typeof AgentCards.setReplaying === "function")
           AgentCards.setReplaying(false);
+        replayStartMs = null;
+        renderSessionChip();
       },
       applyQueued: applyQueuedLiveRow,
       rebuild: function () {
@@ -1423,6 +1447,27 @@
     resetReplay: resetReplaySession,
     prefersReducedMotion: prefersReducedMotion
   };
+
+  /* HUD session chip (dashboard/session-chip.js): which Claude Code session Live reads. */
+  var sessionChip = window.WorkshopSessionChip ? window.WorkshopSessionChip.create() : null;
+  var sessionChipConnected = false;
+  /* Start (ms) of the History session a Claude Code replay holds the stage with; null when Live. */
+  var replayStartMs = null;
+  function renderSessionChip() {
+    var el = document.getElementById("hudSession");
+    if (!el || !sessionChip) return;
+    var r = window.WorkshopSessionChip.view(sessionChip, {
+      claudeSource: mode === "live" && view.currentSource() === "claude-code",
+      connected: sessionChipConnected,
+      replayStart: replayStartMs
+    });
+    el.hidden = !r.show;
+    document.getElementById("hudSessionValue").textContent = r.text;
+  }
+  function noteSessionRow(ev) {
+    if (sessionChip && ev && ev.iso) window.WorkshopSessionChip.noteRow(sessionChip, ev.iso);
+    renderSessionChip();
+  }
 
   /** Card names (Log, Activity, Bill sub-rows) show only in Live on Claude Code. */
   function cardNamesOn() {
@@ -1463,7 +1508,15 @@
     var liveSessionBrowse = mode === "live" && source === "session" && !claudeLive;
     if (!liveSessionBrowse) replaySessionActive = true;
     /* Keep the Live state the replay is about to overwrite (a second scrub keeps the first copy). */
-    if (claudeLive && events.length && replayGuard) replayGuard.take();
+    if (claudeLive && events.length && replayGuard && replayGuard.take()) {
+      /* Earliest replayed row's time is the session start the chip shows. */
+      replayStartMs = null;
+      events.forEach(function (rowEv) {
+        var t = rowEv && typeof rowEv.iso === "string" ? Date.parse(rowEv.iso) : NaN;
+        if (isFinite(t) && (replayStartMs === null || t < replayStartMs)) replayStartMs = t;
+      });
+      renderSessionChip();
+    }
 
     if (source === "play" && index === lastReplayIndex + 1 && lastReplayIndex >= 0) {
       var stepEv = events[index];
@@ -1591,6 +1644,7 @@
     }
 
     function onOk(meta) {
+      sessionChipConnected = true;
       applyBridgeModels(meta);
       if (window.WorkshopSource && meta)
         window.WorkshopSource.reconcile(meta.source, meta.explicitDir);
@@ -1637,6 +1691,8 @@
     }
 
     function onErr(msg) {
+      sessionChipConnected = false;
+      renderSessionChip();
       demoBtn.classList.remove("live-connected");
       demoBtn.textContent = "Reconnect";
       clearQuietHealthyTimer();
@@ -1647,6 +1703,8 @@
       /* The bridge rebuilds Live (reset + backlog): an ongoing Claude replay ends without restoring. */
       if (replayGuard && replayGuard.holding()) endClaudeReplay({ discard: true });
       armLiveSseBacklogReplay();
+      if (sessionChip) window.WorkshopSessionChip.reset(sessionChip);
+      renderSessionChip();
       if (meta) {
         takeBridgeLabels(meta);
         if (window.WorkshopSource) window.WorkshopSource.applySource(meta.source);
@@ -1769,6 +1827,7 @@
 
   /** Role names follow the page: Claude Code labels only in Live on Claude Code. */
   function syncRoleProfile() {
+    renderSessionChip();
     window.RoleProfiles.apply(window.RoleProfiles.profileFor(mode, view.currentSource()));
     if (bill && typeof bill.syncLabels === "function") bill.syncLabels();
     // same moments (mode or source shown): the Insights honesty line names the source's router

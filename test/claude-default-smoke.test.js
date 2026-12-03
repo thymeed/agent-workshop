@@ -123,6 +123,79 @@ async function main() {
     const picker2 = await page.evaluate(() => document.getElementById("projectPicker").value);
     if (picker2 !== status.projectId) errors.push("picker value changed after the rows arrived");
 
+    // the HUD session chip names the attached session once its rows have arrived
+    try {
+      await page.waitForFunction(
+        () =>
+          (document.getElementById("hudSessionValue").textContent || "").startsWith(
+            "Live · started "
+          ),
+        null,
+        { timeout: 15000 }
+      );
+    } catch (_e) {
+      errors.push("session chip did not show the live session");
+    }
+    const sessionChip = await page.evaluate(() => ({
+      hidden: document.getElementById("hudSession").hidden,
+      text: document.getElementById("hudSessionValue").textContent
+    }));
+    if (
+      sessionChip.hidden ||
+      !/^Live · started \d\d:\d\d · last row \d\d:\d\d$/.test(sessionChip.text)
+    )
+      errors.push("session chip: " + JSON.stringify(sessionChip));
+
+    // a History replay of an older session shows its start time; the Live text returns after it
+    await page.click("#drawerHistory > summary");
+    await page.waitForFunction(
+      () => document.querySelectorAll("#claudeHistorySession option[value]").length > 1,
+      null,
+      { timeout: 15000 }
+    );
+    const olderValue = await page.evaluate(() => {
+      const opts = Array.from(document.querySelectorAll("#claudeHistorySession option[value]"));
+      const pick = opts.find(
+        (o) => o.value && o.value !== document.getElementById("claudeHistorySession").value
+      );
+      return pick ? pick.value : "";
+    });
+    if (!olderValue) errors.push("no older session to replay");
+    await page.selectOption("#claudeHistorySession", olderValue);
+    await page.waitForFunction(
+      () => !!document.querySelector("#historyReplayHost [data-replay-play]"),
+      null,
+      { timeout: 15000 }
+    );
+    await page.click("#historyReplayHost [data-replay-play]");
+    try {
+      await page.waitForFunction(
+        () =>
+          (document.getElementById("hudSessionValue").textContent || "").startsWith("Replay · "),
+        null,
+        { timeout: 15000 }
+      );
+    } catch (_e) {
+      errors.push("session chip did not show the replay");
+    }
+    const replayChip = await page.evaluate(
+      () => document.getElementById("hudSessionValue").textContent
+    );
+    if (!/^Replay · \d\d:\d\d$/.test(replayChip)) errors.push("replay chip: " + replayChip);
+    await page.click("#viewStage");
+    try {
+      await page.waitForFunction(
+        () =>
+          (document.getElementById("hudSessionValue").textContent || "").startsWith(
+            "Live · started "
+          ),
+        null,
+        { timeout: 15000 }
+      );
+    } catch (_e) {
+      errors.push("session chip did not return to Live after the replay");
+    }
+
     const bad = posts.filter((p) => p === "/api/source" || p === "/api/select");
     if (bad.length) errors.push("the page posted " + bad.join(", "));
 

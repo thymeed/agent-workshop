@@ -265,7 +265,8 @@ async function main() {
         ([k, r]) =>
           window.__cursorAgentsDashTest.applyLiveEvent({
             id: "spawn-" + k + (r ? "-r" : ""),
-            iso: new Date().toISOString(),
+            /* a catch-up spawn dated 48 h ago is older than today, so it stays out of Runs */
+            iso: new Date(Date.now() - (r ? 48 * 3600 * 1000 : 0)).toISOString(),
             role: "worker",
             kind: "delegates",
             type: "spawn",

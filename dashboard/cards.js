@@ -81,7 +81,8 @@
       fastestMs: null,
       roleTokens: {},
       roleActiveStarted: {},
-      subsPeak: 0
+      subsPeak: 0,
+      claimedRows: {}
     };
   }
 
@@ -357,7 +358,9 @@
     setTip(
       role,
       roleText,
-      live ? "Counted since this window opened, not a full day" : "Activity since local midnight"
+      live
+        ? "What this window has read from today, not a full day"
+        : "Activity since local midnight"
     );
     var runs = document.getElementById("dailyRuns");
     var tokens = document.getElementById("dailyTokens");
@@ -802,6 +805,22 @@
   }
 
   /**
+   * A Claude Code catch-up row dated today counts once: true the first time its key is claimed
+   * for this day. Not while a History replay holds the stage, not for a missing or older date.
+   */
+  function claimDailyRow(key, iso) {
+    if (replaying || typeof iso !== "string") return false;
+    var t = new Date(iso);
+    if (isNaN(t.getTime())) return false;
+    var day = t.getFullYear() + "-" + (t.getMonth() + 1) + "-" + t.getDate();
+    ensureDay();
+    if (day !== dayKey) return false;
+    if (dayStats.claimedRows[key]) return false;
+    dayStats.claimedRows[key] = true;
+    return true;
+  }
+
+  /**
    * Live: counts subagents into Runs as a sum across a /clear (a drop to zero starts a new count).
    * Backfill subs (catch-up or already-seen rows) are excluded.
    */
@@ -1000,6 +1019,7 @@
     recordLiveSession: recordLiveSession,
     syncLiveSubs: syncLiveSubs,
     absorbBackfillSub: absorbBackfillSub,
+    claimDailyRow: claimDailyRow,
     setReplaying: setReplaying,
     renderDailyStats: renderDailyStats,
     applyDemoFixtures: applyDemoFixtures,
