@@ -1351,6 +1351,51 @@ test("SYNTHETIC: a URL in a command preview keeps only what a tool URL would kee
   assert.equal(bashDetail({ command: "psql postgres://u:pw9secret@db.invalid/app" }), "psql [url]");
 });
 
+test("SYNTHETIC: a path that is quoted only in part hides the rest of its word", () => {
+  const preview = (command) => bashDetail({ command });
+  const users = "/" + "Users/";
+  const home = "/" + "home/";
+  assert.equal(preview("cd " + users + "'Ada Lane'/proj"), "cd [path]");
+  assert.equal(
+    preview('echo "it' + "'s " + home + 'Ada Lane/x" ok'),
+    'echo "it' + "'s [path]" + '" ok'
+  );
+  assert.equal(preview("cat " + home + '"Ada Lane"/x | wc -l'), "cat [path] | wc -l");
+  assert.equal(preview('cd "' + home + "Ada Lane"), 'cd "[path]');
+  assert.equal(preview("bash -c 'cd " + home + "ada && npm test'"), "bash -c 'cd [path]'");
+});
+
+test("SYNTHETIC: a key split by a line continuation is redacted whole", () => {
+  const bs = String.fromCharCode(92);
+  const cr = String.fromCharCode(13);
+  const nl = String.fromCharCode(10);
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  for (const eol of [nl, cr + nl]) {
+    const command = "echo " + key.slice(0, 9) + bs + eol + key.slice(9);
+    assert.equal(bashDetail({ command }), "echo [REDACTED]");
+  }
+});
+
+test("SYNTHETIC: the cut never leaves half of a surrogate pair", () => {
+  const face = String.fromCodePoint(0x1f600);
+  const detail = bashDetail({ command: "echo e" + face.repeat(40) });
+  assert.equal(detail, "echo e" + face.repeat(32) + "…");
+});
+
+test("SYNTHETIC: an invisible character before a line break does not stop the join", () => {
+  const bs = String.fromCharCode(92);
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  const gap = bs + String.fromCharCode(0x200b) + String.fromCharCode(10);
+  const command = "echo " + key.slice(0, 9) + gap + key.slice(9);
+  assert.equal(bashDetail({ command }), "echo [REDACTED]");
+});
+
+test("SYNTHETIC: a long Bash description is not cut inside a surrogate pair", () => {
+  const face = String.fromCodePoint(0x1f600);
+  const detail = bashDetail({ description: "ab" + face.repeat(60) });
+  assert.equal(detail, "ab" + face.repeat(34) + String.fromCharCode(0x2026));
+});
+
 test("SYNTHETIC: only Bash carries a detail; other tools keep an empty one", () => {
   const rows = toolRows("Read", { file_path: "src/a.js", description: "Read the file" });
   assert.equal(rows[0].activity.path, "src/a.js");
