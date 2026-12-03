@@ -25,9 +25,23 @@ function makeEl(tag) {
     parentNode: null,
     scrollTop: 0,
     scrollHeight: 0,
+    _attrs: {},
+    setAttribute(name, value) {
+      el._attrs[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(el._attrs, name) ? el._attrs[name] : null;
+    },
     appendChild(child) {
       child.parentNode = el;
       el.children.push(child);
+      return child;
+    },
+    insertBefore(child, ref) {
+      child.parentNode = el;
+      const at = ref ? el.children.indexOf(ref) : -1;
+      if (at < 0) el.children.push(child);
+      else el.children.splice(at, 0, child);
       return child;
     },
     removeChild(child) {
@@ -346,6 +360,13 @@ function serialLog() {
       el.children.push(child);
       return child;
     },
+    insertBefore(child, ref) {
+      child.parentNode = el;
+      const at = ref ? el.children.indexOf(ref) : -1;
+      if (at < 0) el.children.push(child);
+      else el.children.splice(at, 0, child);
+      return child;
+    },
     removeChild(child) {
       el.children = el.children.filter((c) => c !== child);
       child.parentNode = null;
@@ -354,14 +375,48 @@ function serialLog() {
   };
   Object.defineProperty(el, "innerHTML", {
     get: () =>
-      el.children.map((c) => "<div>" + (c._html || c.textContent || "") + "</div>").join(""),
+      el.children
+        .map((c) => {
+          const at = c.getAttribute("data-at");
+          const attr = at === null ? "" : ' data-at="' + at + '"';
+          return "<div" + attr + ">" + (c._html || c.textContent || "") + "</div>";
+        })
+        .join(""),
     set: (v) => {
       el._set.push(String(v));
+      /* Rebuild rows from the markup, attributes included, as a real parser would. */
       el.children = [];
+      const re = /<div(?: data-at="(\d+)")?>([\s\S]*?)<\/div>/g;
+      let m;
+      while ((m = re.exec(String(v))) !== null) {
+        const row = makeEl("div");
+        row.parentNode = el;
+        if (m[1] !== undefined) row.setAttribute("data-at", m[1]);
+        row._html = m[2];
+        el.children.push(row);
+      }
     }
   });
   return el;
 }
+
+test("a late event sorts by its time after a snapshot and restore", () => {
+  const log = serialLog();
+  const { mod } = load({ sessionLog: log });
+  mod.appendLog("parent", "x", null, "06:10:56", "2026-12-02T06:10:56.000Z");
+  mod.appendLog("parent", "y", null, "06:20:00", "2026-12-02T06:20:00.000Z");
+  mod.restore(mod.snapshot());
+  mod.appendLog("worker", "early", null, "06:06:06", "2026-12-02T06:06:06.000Z");
+  const texts = log.children.map((c) => c._html);
+  assert.equal(texts.length, 3);
+  assert.match(
+    texts[0],
+    />early</,
+    "the restored rows keep their times, so the late row goes first"
+  );
+  assert.match(texts[1], />x</, "x follows");
+  assert.match(texts[2], />y</, "y is last");
+});
 
 const paintedText = (host) => host.children.map((c) => c._html).join("");
 
@@ -577,4 +632,46 @@ test("the privacy chip scores real paths only, never a description shown in thei
   assert.ok(!seen.some(([, p]) => /id_rsa|\.env/.test(p)), JSON.stringify(seen));
   mod.append({ kind: "read", role: "parent", path: "proj-demo/.env", detail: "" });
   assert.deepEqual(seen[1], ["opus", "proj-demo/.env"], "a real sensitive path is still scored");
+});
+
+/* Session Log order: a late event lands at its own timestamp, not at the bottom. */
+function logTimes(sessionLog) {
+  return sessionLog.children.filter((c) => /log-line/.test(c.className)).map((c) => c.innerHTML);
+}
+
+test("appendLog places a late event by its full timestamp", () => {
+  const { mod, sessionLog } = load();
+  mod.appendLog("parent", "first", null, "06:10:56", "2026-12-02T06:10:56.000Z");
+  mod.appendLog("worker", "late", null, "06:06:06", "2026-12-02T06:06:06.000Z");
+  const rows = sessionLog.children.filter((c) => /log-line/.test(c.className));
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].innerHTML, /06:06:06/, "the late 06:06:06 event sits before 06:10:56");
+  assert.match(rows[1].innerHTML, /06:10:56/);
+});
+
+test("appendLog compares full timestamps across a day rollover", () => {
+  const { mod, sessionLog } = load();
+  mod.appendLog("parent", "night", null, "23:59:59", "2026-12-01T23:59:59.000Z");
+  mod.appendLog("parent", "after", null, "00:00:01", "2026-12-02T00:00:01.000Z");
+  mod.appendLog("worker", "late", null, "23:59:58", "2026-12-01T23:59:58.000Z");
+  const rows = sessionLog.children.filter((c) => /log-line/.test(c.className));
+  assert.match(
+    rows[0].innerHTML,
+    /23:59:58/,
+    "previous day sorts first even though HH:MM:SS is larger"
+  );
+  assert.match(rows[1].innerHTML, /23:59:59/);
+  assert.match(rows[2].innerHTML, /00:00:01/);
+});
+
+test("appendLog keeps arrival order for equal and untimed events", () => {
+  const { mod, sessionLog } = load();
+  mod.appendLog("parent", "a", null, "06:10:56", "2026-12-02T06:10:56.000Z");
+  mod.appendLog("parent", "b", null, "06:10:56", "2026-12-02T06:10:56.000Z");
+  mod.appendLog("parent", "untimed");
+  mod.appendLog("worker", "late", null, "06:06:06", "2026-12-02T06:06:06.000Z");
+  const texts = logTimes(sessionLog);
+  assert.ok(texts[0].includes("late"), "late event moves ahead of the newer rows");
+  assert.ok(texts[1].includes("a") && texts[2].includes("b"), "equal stamps keep arrival order");
+  assert.ok(texts[3].includes("untimed"), "untimed row keeps its arrival position");
 });

@@ -34,6 +34,10 @@ server component, no telemetry, and no outbound network calls.
 - **Secrets are redacted before write.** The local event log runs strings through
   pattern matching for API keys, tokens, passwords, bearer headers, and private key
   blocks before persisting.
+- **Long random strings are redacted.** A run of 32 or more base64 or hex characters that
+  holds both a letter and a digit is masked, except exactly 40 or 64 hex characters (commit
+  hashes), exactly 32 hex characters (a UUID without hyphens), and a run followed by a file
+  extension.
 - **Cursor command text is redacted before display.** A Shell or AwaitShell command
   shown in a Live row or the Session Log goes through the same redactor first, then is
   cut to 80 characters. The check is best effort.

@@ -485,8 +485,8 @@ async function main() {
     ]);
     assert.deepStrictEqual(
       rp.priceEmpty,
-      Array(5).fill("<strong>model not set</strong>"),
-      "claude-code price rows say model not set while no model is known"
+      Array(5).fill("<strong>not used yet</strong>"),
+      "claude-code price rows say not used yet while no role has been seen"
     );
     assert.ok(rp.modelsOk);
     assert.deepStrictEqual(rp.priceFilled, [

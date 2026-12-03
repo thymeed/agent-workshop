@@ -1299,7 +1299,13 @@
     if (ev.route && !skipMotion) animateRoute(ev.route, ev.routeTo || cardRole);
 
     var logRole = role === "parent" ? "parent" : role;
-    activity.appendLog(logRole, msg, ev.replayError || ev.failed === true ? "err" : null, ev.ts);
+    activity.appendLog(
+      logRole,
+      msg,
+      ev.replayError || ev.failed === true ? "err" : null,
+      ev.ts,
+      ev.iso
+    );
 
     if (!isReplay && !alreadySeen && mode === "live") {
       presence.noteLiveEvent();
@@ -1691,6 +1697,14 @@
         typeof window.RoleProfiles.setModels === "function"
       ) {
         window.RoleProfiles.setModels(body.models);
+      }
+      if (
+        body &&
+        body.seen &&
+        window.RoleProfiles &&
+        typeof window.RoleProfiles.setSeen === "function"
+      ) {
+        window.RoleProfiles.setSeen(body.seen);
       }
     }
 
