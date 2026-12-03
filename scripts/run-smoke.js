@@ -30,6 +30,7 @@ const PARALLEL = [
   "test/bridge-guards.test.js",
   "test/cursor-command-redaction.test.js",
   "test/claude-code-history-bridge.test.js",
+  "test/claude-code-today-bridge.test.js",
   "test/claude-default-smoke.test.js",
   "test/claude-history-smoke.test.js",
   "test/silent-backfill-smoke.test.js",

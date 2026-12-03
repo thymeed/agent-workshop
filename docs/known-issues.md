@@ -398,3 +398,9 @@ Claude Code source (known limits, found while building it; none of them is a cra
 - The top-level `state/` directory is empty and is referenced nowhere in the tree.
   Git cannot track an empty directory, so it has no effect on the repo. Left in
   place rather than deleted, since its origin is unknown.
+
+48. **The day total is bounded and can read "partial".** `lib/claude-code-day.js` reads at most 50
+    sessions (newest first), 32 MB per session, 128 MB in all and 500 subagent files per session, and
+    skips a line longer than the 256 KB read chunk. Past a limit the bench shows what was counted
+    with a "partial" badge. A very long session stays partial for the rest of the day. The read is
+    synchronous and is repeated at most every 10 s. "Quickest" still covers this window only.

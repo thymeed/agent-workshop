@@ -34,6 +34,109 @@ async function main() {
       { timeout: 20000 }
     );
 
+    /* Daily bench day-total mode (Claude Code Live). */
+    const bench = await page.evaluate(() => {
+      const AC = window.AgentCards;
+      const text = (id) => document.getElementById(id).textContent;
+      const read = () => {
+        const badge = document.getElementById("dailyPartial");
+        const role = document.querySelector("#dailyStatsCard .card-role").textContent;
+        return {
+          tokens: text("dailyTokens"),
+          subs: text("dailyRuns"),
+          badge: !!badge && !badge.hidden,
+          detail: badge ? badge.getAttribute("data-tip-detail") : null,
+          role
+        };
+      };
+      /* The page's clock is held at local noon, so a run that crosses midnight still passes. */
+      const RealDate = window.Date;
+      const real = new RealDate();
+      let clock = new RealDate(real.getFullYear(), real.getMonth(), real.getDate(), 12).getTime();
+      window.Date = class extends RealDate {
+        constructor(...args) {
+          if (args.length) super(...args);
+          else super(clock);
+        }
+      };
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const day = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+      const total = (extra) =>
+        Object.assign({ day, tokens: 5000, subagents: 3, partial: false, reasons: [] }, extra);
+      const out = {};
+      AC.onModeChange("live");
+      AC.addTokens(2000);
+      AC.syncLiveSubs(0);
+      AC.syncLiveSubs(1);
+      out.off = read();
+      AC.setDayTotal(total({ partial: true, reasons: ["size-cap"] }));
+      out.offAfterSet = read();
+      AC.setDayTotalMode(true);
+      AC.setDayTotal(total({ partial: true, reasons: ["size-cap", "<b>x</b>", "toString"] }));
+      out.on = read();
+      out.fastestTip = document
+        .getElementById("dailyFastest")
+        .parentElement.getAttribute("data-tip-detail");
+      out.wrongDay = AC.setDayTotal(total({ day: "2000-01-01", tokens: 9 }));
+      out.noArg = AC.setDayTotal();
+      AC.addTokens(1000);
+      AC.syncLiveSubs(4);
+      out.afterRows = read();
+      AC.setDayTotal(total({ partial: true, reasons: ["nope"] }));
+      out.unknown = read();
+      AC.setDayTotal(total({ tokens: -1, subagents: Infinity }));
+      out.bad = read();
+      AC.setDayTotal(
+        total({
+          partial: true,
+          reasons: Object.keys({
+            "size-cap": 1,
+            "too-many-sessions": 1,
+            "listing-cut": 1,
+            "unreadable-file": 1,
+            "project-unreadable": 1
+          })
+        })
+      );
+      out.all = read();
+      const noon = clock;
+      clock = new RealDate(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 1).getTime();
+      AC.renderDailyStats();
+      out.rollover = read();
+      clock = noon;
+      AC.onModeChange("live");
+      AC.addTokens(2000);
+      AC.setDayTotal(total({ partial: true }));
+      AC.setDayTotalMode(false);
+      out.restored = read();
+      AC.setDayTotalMode(true);
+      out.reOn = read();
+      AC.setDayTotalMode(false);
+      AC.onModeChange("demo");
+      window.Date = RealDate;
+      return out;
+    });
+    const pick = (r) => [r.tokens, r.subs, r.badge];
+    assert.deepStrictEqual(pick(bench.off), ["2K", "1", false]);
+    assert.deepStrictEqual(pick(bench.offAfterSet), ["2K", "1", false]);
+    assert.strictEqual(bench.off.role, "In this window");
+    assert.deepStrictEqual(pick(bench.on), ["5K", "3", true]);
+    assert.strictEqual(bench.on.role, "On the floor today");
+    assert.strictEqual(bench.on.detail, "Some session files were too large to read in full.");
+    assert.ok(/in this window only$/.test(bench.fastestTip), bench.fastestTip);
+    assert.strictEqual(bench.wrongDay, false);
+    assert.strictEqual(bench.noArg, false);
+    assert.deepStrictEqual(pick(bench.afterRows), ["5K", "3", true]);
+    assert.deepStrictEqual(pick(bench.unknown), ["5K", "3", true]);
+    assert.strictEqual(bench.unknown.detail, null);
+    assert.deepStrictEqual(pick(bench.bad), ["0", "0", false]);
+    assert.strictEqual(bench.all.detail.split(". ").length, 5);
+    assert.deepStrictEqual(pick(bench.rollover), ["0", "0", false]);
+    assert.deepStrictEqual(pick(bench.restored), ["2K", "0", false]);
+    assert.strictEqual(bench.restored.role, "In this window");
+    assert.deepStrictEqual(pick(bench.reOn), ["0", "0", false]);
+
     const data = await page.evaluate(() => {
       const T = globalThis.__cursorAgentsDashTest;
       const AC = window.AgentCards;
