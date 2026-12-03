@@ -64,8 +64,8 @@ These are deliberate and known, not defects:
     the common forms, but not all of them. A quoted password after a user name (`-u user:"pass"`, `-u user:'pass'`,
     `-u "user":"pass"`) can leak. So can the token in `Authorization: Api-Token <token>`,
     whether it is in a `curl` `-H` argument (double or single quotes), a `--header=`
-    argument or a plain header line. `X-Acme-Token:`, `X-Key:`, `Key:` and `Token:`
-    headers are caught only when the value looks random.
+    argument or a plain header line. `X-Key:` and `Key:` headers are caught only when
+    the value looks random.
 - **Builds are unsigned.** No code-signing certificate is configured, so Windows
   and macOS will warn on first launch. Verify the artifact hash if that matters to
   you.
