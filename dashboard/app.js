@@ -1508,14 +1508,18 @@
     var liveSessionBrowse = mode === "live" && source === "session" && !claudeLive;
     if (!liveSessionBrowse) replaySessionActive = true;
     /* Keep the Live state the replay is about to overwrite (a second scrub keeps the first copy). */
-    if (claudeLive && events.length && replayGuard && replayGuard.take()) {
-      /* Earliest replayed row's time is the session start the chip shows. */
-      replayStartMs = null;
-      events.forEach(function (rowEv) {
-        var t = rowEv && typeof rowEv.iso === "string" ? Date.parse(rowEv.iso) : NaN;
-        if (isFinite(t) && (replayStartMs === null || t < replayStartMs)) replayStartMs = t;
-      });
-      renderSessionChip();
+    if (claudeLive && events.length && replayGuard) {
+      var tookReplay = replayGuard.take();
+      /* Earliest replayed row's time is the session start the chip shows. Recomputed on every notice,
+         so a second History session (take() false, guard still holding) updates the chip too. */
+      if (tookReplay || replayGuard.holding()) {
+        replayStartMs = null;
+        events.forEach(function (rowEv) {
+          var t = rowEv && typeof rowEv.iso === "string" ? Date.parse(rowEv.iso) : NaN;
+          if (isFinite(t) && (replayStartMs === null || t < replayStartMs)) replayStartMs = t;
+        });
+        renderSessionChip();
+      }
     }
 
     if (source === "play" && index === lastReplayIndex + 1 && lastReplayIndex >= 0) {

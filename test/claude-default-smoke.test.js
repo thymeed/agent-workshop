@@ -40,6 +40,20 @@ function plant() {
     ].join("\n") + "\n"
   );
   fs.utimesSync(newest, base + 50, base + 50);
+  /* A second session of the same project, starting about 90 minutes before the first (other minute). */
+  const earlierId = "22222222-2222-4222-8222-222222222222";
+  const earlier = path.join(proj, "enc-new", earlierId + ".jsonl");
+  const earlierTurn = JSON.parse(L.userTurn("earlier"));
+  earlierTurn.sessionId = earlierId;
+  earlierTurn.timestamp = "2026-01-02T01:30:00.000Z";
+  fs.writeFileSync(
+    earlier,
+    [
+      JSON.stringify({ type: "user", cwd: "/srv/proj-new", sessionId: earlierId }),
+      JSON.stringify(earlierTurn)
+    ].join("\n") + "\n"
+  );
+  fs.utimesSync(earlier, base + 45, base + 45);
   const oldest = path.join(proj, "enc-old", "o.jsonl");
   fs.mkdirSync(path.dirname(oldest), { recursive: true });
   fs.writeFileSync(oldest, head("/srv/proj-old") + "\n");
@@ -182,6 +196,33 @@ async function main() {
       () => document.getElementById("hudSessionValue").textContent
     );
     if (!/^Replay · \d\d:\d\d$/.test(replayChip)) errors.push("replay chip: " + replayChip);
+
+    // a second session picked straight from the dropdown (still in the replay) moves the chip to its start
+    const secondValue = await page.evaluate(() => {
+      const sel = document.getElementById("claudeHistorySession");
+      const pick = Array.from(sel.querySelectorAll("option[value]")).find(
+        (o) => o.value && o.value !== sel.value
+      );
+      return pick ? pick.value : "";
+    });
+    if (!secondValue) errors.push("no second session to replay");
+    await page.selectOption("#claudeHistorySession", secondValue);
+    try {
+      await page.waitForFunction(
+        (prev) => {
+          const t = document.getElementById("hudSessionValue").textContent || "";
+          return t.startsWith("Replay · ") && t !== prev;
+        },
+        replayChip,
+        { timeout: 15000 }
+      );
+    } catch (_e) {
+      errors.push("session chip did not move to the second session");
+    }
+    const secondChip = await page.evaluate(
+      () => document.getElementById("hudSessionValue").textContent
+    );
+    if (!/^Replay · \d\d:\d\d$/.test(secondChip)) errors.push("second replay chip: " + secondChip);
     await page.click("#viewStage");
     try {
       await page.waitForFunction(
