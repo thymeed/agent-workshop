@@ -1610,3 +1610,51 @@ test("curl right after any JSON-escaped control character or space is a curl com
   const letter = '{"c":"a' + BS + "u0041curl -u user:" + CRED2 + ' x"}';
   assert.equal(redactString(letter), letter);
 });
+
+test("a value in escaped quotes inside a JSON string is redacted and the JSON stays valid", () => {
+  for (const label of ["token=", "token: ", "secret=", "password=", "Authorization="]) {
+    for (const quote of [BS + '"', BS + BS + BS + '"']) {
+      const input = '{"c":"export ' + label + quote + CRED1 + quote + '"}';
+      JSON.parse(input);
+      const out = redactString(input);
+      assert.equal(out, '{"c":"export ' + label + quote + RED + quote + '"}');
+      JSON.parse(out);
+    }
+  }
+  const digest = redactString('{"c":"Authorization=' + BS + '"Digest response=' + CRED2 + '"}');
+  assert.ok(!digest.includes(CRED2), digest);
+  /* a backslash that does not escape a quote is still part of the value */
+  assert.equal(redactString("password=ab" + BS + CRED3), "password=" + RED);
+  assert.equal(redactString("token=ab" + BS + CRED3), "token=" + RED);
+});
+
+test("every word of a quoted value after a label is redacted", () => {
+  const Q = '"';
+  for (const label of ["token: ", "token=", "password=", "secret: ", "api_key="]) {
+    for (const quote of [Q, "'", EQ]) {
+      const out = redactString("x " + label + quote + CRED1 + " two " + CRED2 + quote + " end");
+      assert.equal(out, "x " + label + quote + RED + quote + " end");
+    }
+  }
+  assert.equal(
+    redactString("password=" + Q + CRED1 + " don't " + CRED2 + Q),
+    "password=" + Q + RED + Q
+  );
+  /* text after the closing quote stays */
+  assert.equal(
+    redactString("password=" + Q + CRED1 + Q + " next words"),
+    "password=" + Q + RED + Q + " next words"
+  );
+});
+
+test("an escaped JSON value cut off before the outer closing quote is redacted", () => {
+  const Q = '"';
+  for (const name of ["token", "password", "x-token", "Authorization"]) {
+    const scheme = name === "Authorization" ? "Basic " : "";
+    const wrap = (value) =>
+      "{" + Q + "c" + Q + ":" + Q + "x " + EQ + name + EQ + ": " + EQ + scheme + value + Q + "}";
+    const out = redactString(wrap(CRED1));
+    assert.equal(out, wrap(RED));
+    JSON.parse(out);
+  }
+});
