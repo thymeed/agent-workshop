@@ -2064,3 +2064,75 @@ test("with no session known, a new top-level session is found even when the fold
   assert.equal(found, 1, "the new session is listed on the next poll, no sleep, no mtime change");
   assert.equal(ing.stats().parentRead, true);
 });
+
+/* #49: after /clear the previous session must not stay on screen as the current one while the
+   hold runs. A newer file that opens with the /clear line is switched to on the first poll. */
+const CL = require("../helpers/claude-lines");
+
+function clearProject(newHead) {
+  const dir = newProject();
+  const a = path.join(dir, "a.jsonl");
+  const b = path.join(dir, "b.jsonl");
+  fs.writeFileSync(a, parentLines().slice(0, 3).join("\n") + "\n");
+  fs.utimesSync(a, new Date(2026, 3, 1), new Date(2026, 3, 1));
+  const clock = mkClock();
+  const ing = I.createClaudeCodeIngest({ projectDir: dir, now: clock });
+  drain(ing);
+  assert.equal(ing.stats().sessions, 1);
+  fs.writeFileSync(b, newHead);
+  fs.utimesSync(b, new Date(2026, 3, 2), new Date(2026, 3, 2));
+  clock.advance();
+  return { ing, b, clock };
+}
+
+test("#49 /clear: a newer session that opens with the /clear line is switched to on the first poll", () => {
+  const head =
+    [CL.localCommandCaveat(), CL.clearCommand(), CL.localCommandStdout()].join("\n") + "\n";
+  const { ing } = clearProject(head);
+  const rows = ing.poll();
+  assert.equal(ing.stats().sessions, 2, "switched without the hold");
+  assert.equal(ing.stats().waiting, false, "no session hold pending");
+  assert.deepEqual(
+    rows.filter((r) => r.kind === "message"),
+    [],
+    "the /clear lines are not turns"
+  );
+});
+
+test("#49 /clear: a newer session without a complete /clear line in its head still waits the hold", () => {
+  const cases = {
+    "no /clear line": parentLines().slice(0, 2).join("\n") + "\n",
+    "/clear line not ended yet": CL.localCommandCaveat() + "\n" + CL.clearCommand(),
+    "/clear with real text":
+      CL.userTurn(JSON.parse(CL.clearCommand()).message.content + " task") + "\n"
+  };
+  for (const [name, head] of Object.entries(cases)) {
+    const { ing, b, clock } = clearProject(head);
+    for (let i = 1; i <= 4; i++) {
+      ing.poll();
+      assert.equal(ing.stats().sessions, 1, name + ": led " + i + " poll(s)");
+      fs.utimesSync(b, new Date(2026, 3, 2 + i), new Date(2026, 3, 2 + i));
+      clock.advance();
+    }
+    ing.poll();
+    assert.equal(ing.stats().sessions, 2, name + ": the 5th poll switches");
+  }
+});
+
+test("#49 /clear: a /clear line that completes while the hold runs switches on that poll", () => {
+  const { ing, b, clock } = clearProject(CL.localCommandCaveat() + "\n");
+  ing.poll();
+  assert.equal(ing.stats().sessions, 1, "caveat only: hold");
+  fs.appendFileSync(b, CL.clearCommand() + "\n");
+  fs.utimesSync(b, new Date(2026, 3, 3), new Date(2026, 3, 3));
+  clock.advance();
+  ing.poll();
+  assert.equal(ing.stats().sessions, 2, "the /clear line ends the hold");
+});
+
+test("#49 /clear: a /clear line past the checked head does not skip the hold", () => {
+  const filler = CL.userTurn("x".repeat(70 * 1024)) + "\n";
+  const { ing } = clearProject(filler + CL.clearCommand() + "\n");
+  ing.poll();
+  assert.equal(ing.stats().sessions, 1, "only the first 64 KB are checked");
+});

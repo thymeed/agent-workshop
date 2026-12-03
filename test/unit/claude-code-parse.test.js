@@ -1631,3 +1631,22 @@ test("SYNTHETIC: an emoji keeps its variation selector in labels and rows", () =
     assert.equal(rows[0].activity.path, emoji);
   }
 });
+
+/* #49: isClearCommand marks a session that a /clear started (the ingest switches to it at once). */
+test("#49: isClearCommand is true only for the parent's bare /clear command line", () => {
+  assert.equal(P.isClearCommand(P.parseJsonLine(L.clearCommand())), true);
+  assert.equal(P.isClearCommand(P.parseJsonLine(L.localCommandCaveat())), false, "caveat");
+  assert.equal(P.isClearCommand(P.parseJsonLine(L.localCommandStdout())), false, "stdout");
+  assert.equal(P.isClearCommand(P.parseJsonLine(L.customCommand("checkpoint"))), false);
+  const bare = JSON.parse(L.clearCommand()).message.content;
+  assert.equal(P.isClearCommand(P.parseJsonLine(L.userTurn(bare + " and some task"))), false);
+  assert.equal(P.isClearCommand(P.parseJsonLine(L.userTurn("text " + bare))), false);
+  const side = JSON.parse(L.clearCommand());
+  side.isSidechain = true;
+  assert.equal(P.isClearCommand(side), false, "a subagent line never counts");
+  const asst = JSON.parse(L.clearCommand());
+  asst.type = "assistant";
+  assert.equal(P.isClearCommand(asst), false, "only a user line counts");
+  assert.equal(P.isClearCommand(null), false);
+  assert.equal(P.isClearCommand({ type: "user" }), false);
+});
