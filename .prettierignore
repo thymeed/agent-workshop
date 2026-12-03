@@ -8,3 +8,6 @@ package-lock.json
 .gitattributes
 # Sanitized fixtures stay byte-faithful to what the sanitizer writes
 test/fixtures/claude-code/
+
+# vendored by scripts/vendor-gitleaks-rules.js (stdlib JSON output, kept byte-for-byte)
+lib/gitleaks-rules.json

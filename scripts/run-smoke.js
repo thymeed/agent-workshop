@@ -28,6 +28,7 @@ const PARALLEL = [
   "test/demo-smoke.test.js",
   "test/bridge-localhost.test.js",
   "test/bridge-guards.test.js",
+  "test/cursor-command-redaction.test.js",
   "test/claude-code-history-bridge.test.js",
   "test/claude-default-smoke.test.js",
   "test/claude-history-smoke.test.js",
@@ -45,7 +46,8 @@ const PARALLEL = [
   "test/paths-windows.test.js",
   "test/bridge-test-guard.test.js",
   "test/dashboard-units.test.js",
-  "test/reconnect-smoke.test.js"
+  "test/reconnect-smoke.test.js",
+  "test/tip-spark-smoke.test.js"
 ];
 
 /** Runs one file; resolves with { file, ms, code, output }. Never rejects. */
