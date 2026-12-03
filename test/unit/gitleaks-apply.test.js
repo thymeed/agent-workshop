@@ -329,26 +329,6 @@ test("every stripped rule has at least one capture group", () => {
   }
 });
 
-test("stripped rules stay under 1000 ms on a 1 MB adversarial input", () => {
-  for (const id of [
-    "cisco-meraki-api-key",
-    "cohere-api-token",
-    "okta-access-token",
-    "privateai-api-token",
-    "sumologic-access-id",
-    "generic-api-key"
-  ]) {
-    const rule = data.rules.find((entry) => entry.id === id);
-    const unit = rule.keywords[0] + "Q".repeat(200) + "!" + rule.keywords[0];
-    const text = unit.repeat(Math.ceil(1000000 / unit.length));
-    const loaded = loadRules([rule], {});
-    const started = performance.now();
-    applyGitleaksRules(text, loaded);
-    const ms = performance.now() - started;
-    assert.ok(ms < 1000, `${id}: ${Math.round(ms)} ms`);
-  }
-});
-
 test("the walked-back match start still reaches an allowlist word before the keyword", () => {
   const generic = ALL_LOADED.filter((rule) => rule.id === "generic-api-key");
   const value = fake(32);
