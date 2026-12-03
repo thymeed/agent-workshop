@@ -298,6 +298,10 @@ Claude Code source (known limits, found while building it; none of them is a cra
     The session summary export (`buildSessionSummary` in `dashboard/bill-math.js`)
     writes model totals only and has no lanes.
 
+47. **Cursor Shell command text is redacted best effort only.** `commandDetail` in
+    `lib/transcript-parse.js` runs the redactor on the whole command before the 80-character
+    cut. A secret in a format the redactor does not know still shows in the row.
+
 ## Verified as non-issues
 
 - **Focus is not lost when a drawer sheet closes.** `setViewMode` checks whether the
