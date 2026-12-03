@@ -366,9 +366,12 @@
     function tipSpark(role) {
       if (!sparksLayer) return;
       var home = CHAR_HOME[role] || CHAR_HOME.opus;
+      /* Position lives on the outer group: tip-pop sets CSS transform on the inner one. */
+      var pos = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      pos.setAttribute("transform", "translate(" + home.x + " " + (home.y - 28) + ")");
       var g = document.createElementNS("http://www.w3.org/2000/svg", "g");
       g.setAttribute("class", "tip-spark pop");
-      g.setAttribute("transform", "translate(" + home.x + " " + (home.y - 28) + ")");
+      pos.appendChild(g);
       var c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       c.setAttribute("r", "5");
       c.setAttribute(
@@ -390,11 +393,11 @@
       t.setAttribute("font-family", "ui-monospace, monospace");
       t.textContent = "$";
       g.appendChild(t);
-      sparksLayer.appendChild(g);
+      sparksLayer.appendChild(pos);
       sound.play("spark");
       setTimeout(
         function () {
-          if (g.parentNode) g.parentNode.removeChild(g);
+          if (pos.parentNode) pos.parentNode.removeChild(pos);
         },
         prefersReducedMotion() ? 200 : 700
       );

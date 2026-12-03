@@ -630,3 +630,11 @@ test("resolveSlotSeen: a prompt alone does not mark the Lead, its reply does", (
   ing.poll();
   assert.equal(W.resolveSlotSeen(ing.models()).opus, true, "the Lead replied");
 });
+
+test("a Bash command preview reaches the event redacted and with no local path", () => {
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  const posix = "/" + "home/user/proj-demo/run.sh";
+  const ev = toolEvent("Bash", { command: "TRACE=1 " + posix + " " + key });
+  assert.equal(ev.message, "run · Bash");
+  assert.equal(ev.activity.detail, "TRACE=1 [path] [REDACTED]");
+});
