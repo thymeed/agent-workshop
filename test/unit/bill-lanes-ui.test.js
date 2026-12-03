@@ -47,7 +47,7 @@ function makeEl() {
   return el;
 }
 
-function load() {
+function load(opts = {}) {
   const sandbox = { window: {} };
   vm.createContext(sandbox);
   for (const file of ["bill-math.js", "bill.js"]) {
@@ -73,13 +73,14 @@ function load() {
     billEls[key] = makeEl();
   }
   const state = { subs: 0, usage: billMath.emptyUsage() };
+  const view = { cardNames: opts.cardNames !== false };
   mod.init({
     state,
     billEls,
     billMath,
     hud: {},
     getMode: () => "live",
-    cardNames: () => true,
+    cardNames: () => view.cardNames,
     cards: () => null,
     tipSpark: () => {}
   });
@@ -95,7 +96,7 @@ function load() {
   }
   const labels = (key) => lanes(key).map((l) => l[0]);
   const legacy = () => ["explorer", "researcher"].map((k) => billEls[k + "Name"].parentNode.hidden);
-  return { mod, state, billEls, billMath, body, lanes, labels, legacy };
+  return { mod, state, billEls, billMath, body, lanes, labels, legacy, view };
 }
 
 /** One usage row as app.js hands it to the Bill. `n` 0 is the parent. */
@@ -139,7 +140,7 @@ test("mixed models: lanes are labelled by role, main first, in place of the lega
   assert.equal(t.body.children.length, count);
   t.mod.resetUsage();
   assert.equal(t.body.children.length, KEYS.length);
-  assert.deepEqual(t.legacy(), [false, false]);
+  assert.deepEqual(t.legacy(), [true, true]);
 });
 
 test("15 instances: main, 12 lanes, other (3), summing to the model row", () => {
@@ -160,7 +161,7 @@ test("15 instances: main, 12 lanes, other (3), summing to the model row", () => 
 });
 
 test("rows without a lane (Demo, Cursor) keep the legacy sub-rows and add no rows", () => {
-  const t = load();
+  const t = load({ cardNames: false });
   t.mod.render();
   t.mod.addUsage({ role: "explorer", in: 100, out: 5 });
   t.mod.addUsage({ role: "researcher", in: 200, out: 5 });
@@ -314,4 +315,48 @@ test("a lane row's In tip names the lane and lists that lane's own input parts",
   assert.equal(tip(1)["data-tip-detail"], "uncached 11 · cache read 22 · cache write 33");
   assert.equal(tip(2)["data-tip"], "worker 2 input");
   assert.equal(tip(2)["data-tip-detail"], "uncached 100 · cache read 200 · cache write 300");
+});
+
+test("Claude Code with no usage hides the legacy Haiku sub-rows", () => {
+  const t = load();
+  t.mod.render();
+  assert.deepEqual(t.legacy(), [true, true]);
+  assert.equal(t.billEls.explorerName.parentNode.hidden, true);
+});
+
+test("Claude Code with only non-Haiku usage hides the legacy Haiku sub-rows", () => {
+  const t = load();
+  t.mod.addUsage(row(0, "parent", "opus", 1000));
+  t.mod.addUsage(row(1, "worker", "sonnet", 10));
+  t.mod.render();
+  assert.deepEqual(t.legacy(), [true, true]);
+});
+
+test("Claude Code hides the legacy sub-rows after a reset too", () => {
+  const t = load();
+  t.mod.addUsage(row(5, "researcher", "haiku", 200));
+  t.mod.resetUsage();
+  assert.deepEqual(t.legacy(), [true, true]);
+});
+
+test("switching source alone (syncLabels) shows the legacy rows off Claude Code and hides them back", () => {
+  const t = load({ cardNames: false });
+  t.mod.render();
+  assert.deepEqual(t.legacy(), [false, false]);
+  t.view.cardNames = true;
+  t.mod.syncLabels();
+  assert.deepEqual(t.legacy(), [true, true]);
+  t.view.cardNames = false;
+  t.mod.syncLabels();
+  assert.deepEqual(t.legacy(), [false, false]);
+});
+
+test("Demo and Cursor hide the legacy sub-rows only when Haiku lanes exist", () => {
+  const t = load({ cardNames: false });
+  t.mod.render();
+  assert.deepEqual(t.legacy(), [false, false]);
+  t.mod.addUsage(row(5, "researcher", "haiku", 200));
+  assert.deepEqual(t.legacy(), [true, true]);
+  t.mod.resetUsage();
+  assert.deepEqual(t.legacy(), [false, false]);
 });

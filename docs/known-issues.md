@@ -290,8 +290,10 @@ Claude Code source (known limits, found while building it; none of them is a cra
 
 46. **Bill lanes are missing from replay, usage snapshots and the session summary.**
     Lanes (one per subagent instance, see the Bill) exist only for live Claude Code
-    rows. A History replay builds its usage rows with no lane, so it shows the legacy
-    sub-rows (`dashboard/replay-stage.js`). `setUsageSnapshot` in `dashboard/bill.js`
+    rows. A History replay builds its usage rows with no lane, so the Bill shows no
+    lane rows for it; on Claude Code the legacy Haiku sub-rows stay hidden too, so
+    replayed Haiku cost shows in the Haiku row only (`dashboard/replay-stage.js`).
+    `setUsageSnapshot` in `dashboard/bill.js`
     rebuilds the model rows by adding parts only, so the rebuilt buckets have no lanes.
     The session summary export (`buildSessionSummary` in `dashboard/bill-math.js`)
     writes model totals only and has no lanes.
