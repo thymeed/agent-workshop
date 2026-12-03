@@ -1828,6 +1828,30 @@ function createServer() {
       return;
     }
 
+    /**
+     * GET /api/claude/today · today's tokens and subagents over all sessions of the selected
+     * Claude Code project. Numbers, a date, an opaque id and fixed reason codes; no query.
+     */
+    if (url.pathname === "/api/claude/today") {
+      if (req.method !== "GET") {
+        sendJson(res, 405, { ok: false, error: "GET required" });
+        return;
+      }
+      if (source !== "claude-code") {
+        sendJson(res, 409, { ok: false, error: "Claude Code mode only" });
+        return;
+      }
+      if ([...url.searchParams.keys()].length) {
+        sendJson(res, 400, { ok: false, error: "No query allowed" });
+        return;
+      }
+      claudeCode.todayBody().then(
+        (r) => sendJson(res, r.status, r.body),
+        () => sendInternalError(res)
+      );
+      return;
+    }
+
     if (url.pathname === "/api/alerts") {
       if (req.method !== "GET") {
         sendJson(res, 405, { ok: false, error: "GET required" });

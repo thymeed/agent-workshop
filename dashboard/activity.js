@@ -69,7 +69,7 @@
     var kind = activityKindBucket(item.kind);
     /* A run with no path shows its description (Claude Code Bash) as the main line, once. */
     var detailIsMain = !item.path && kind === "run" && !!item.detail;
-    var path = item.path || (kind === "run" ? item.detail || "command" : "n/a");
+    var path = item.path || (kind === "run" ? item.detail || "(empty command)" : "n/a");
     var entry = {
       kind: kind,
       role: role,

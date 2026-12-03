@@ -237,6 +237,14 @@ test("clear and the role filter cover the Commands column", () => {
   assert.match(activityRun.children[0].textContent, /No commands yet/);
 });
 
+test("a run with neither path nor detail shows (empty command), not command", () => {
+  const { mod, activityRun } = load();
+  mod.append({ kind: "run", role: "worker", path: "", detail: "" });
+  const row = activityRun.children.filter((c) => /activity-row/.test(c.className))[0];
+  assert.ok(row.innerHTML.includes("(empty command)"), "the empty fallback reads (empty command)");
+  assert.ok(!/>command</.test(row.innerHTML), "the bare word command is not the fallback");
+});
+
 test("render escapes every interpolated field", () => {
   const { mod, activityRead } = load();
   mod.append({ kind: "read", role: "worker", path: "<img>", detail: '"onx"' });

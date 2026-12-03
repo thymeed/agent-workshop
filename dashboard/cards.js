@@ -70,6 +70,16 @@
   var replayingSince = 0;
   var dailyMode = "demo";
   var demoFixtureApplied = false;
+  /* Claude Code Live: Tokens and Subagents come from setDayTotal, not from this window's counts. */
+  var dayTotalOn = false;
+  var dayTotal = null;
+  var PARTIAL_REASON = {
+    "size-cap": "Some session files were too large to read in full.",
+    "too-many-sessions": "Too many sessions today to read them all.",
+    "listing-cut": "The file list was cut short.",
+    "unreadable-file": "A session file could not be read.",
+    "project-unreadable": "The project folder could not be read."
+  };
   var reducedMotion = false;
   var ready = false;
 
@@ -331,6 +341,10 @@
     }
   }
 
+  function showsDayTotal() {
+    return dayTotalOn && dailyMode === "live";
+  }
+
   /* Live counts only what this window saw, and its count is subagents. Demo plays a scripted day
      whose count includes the Lead's run, so it keeps the day wording. */
   function decorateDailyTips() {
@@ -338,27 +352,31 @@
     if (!article) return;
     var live = dailyMode === "live";
     var span = live ? "in this window" : "today";
+    var dayOn = showsDayTotal();
+    var windowed = live && !dayOn;
     setTip(
       article,
       "Daily bench",
-      "Client-side totals " +
-        (live ? "for this window" : "for today") +
+      (dayOn ? "This project's totals " : "Client-side totals ") +
+        (windowed ? "for this window" : "for today") +
         ". Resets at local midnight."
     );
     setTip(
       article.querySelector(".card-name"),
       "Daily bench",
-      live
-        ? "Subagent count and token estimates for this window"
-        : "Run count and token estimates for today"
+      dayOn
+        ? "Subagent count and token totals for today"
+        : live
+          ? "Subagent count and token estimates for this window"
+          : "Run count and token estimates for today"
     );
     var role = article.querySelector(".card-role");
-    var roleText = live ? "In this window" : "On the floor today";
+    var roleText = windowed ? "In this window" : "On the floor today";
     if (role) role.textContent = roleText;
     setTip(
       role,
       roleText,
-      live
+      windowed
         ? "What this window has read from today, not a full day"
         : "Activity since local midnight"
     );
@@ -370,15 +388,27 @@
       if (label) label.textContent = live ? "Subagents" : "Runs";
       setTip(
         runs.parentElement,
-        live ? "Subagents" : "Runs today",
-        live ? "How many subagents this window counted" : "How many agent runs hit the floor today"
+        dayOn ? "Subagents today" : live ? "Subagents" : "Runs today",
+        dayOn
+          ? "How many subagents started today"
+          : live
+            ? "How many subagents this window counted"
+            : "How many agent runs hit the floor today"
       );
     }
     if (tokens && tokens.parentElement) {
-      setTip(tokens.parentElement, "Tokens spun", "Illustrative token total from Demo or Live");
+      setTip(
+        tokens.parentElement,
+        "Tokens spun",
+        dayOn ? "Tokens used today" : "Illustrative token total from Demo or Live"
+      );
     }
     if (fastest && fastest.parentElement) {
-      setTip(fastest.parentElement, "Quickest hand", "Who wrapped a turn the fastest " + span);
+      setTip(
+        fastest.parentElement,
+        "Quickest hand",
+        "Who wrapped a turn the fastest " + span + (dayOn ? " only" : "")
+      );
     }
   }
 
@@ -769,11 +799,78 @@
     var runsEl = document.getElementById("dailyRuns");
     var tokensEl = document.getElementById("dailyTokens");
     var fastestEl = document.getElementById("dailyFastest");
-    if (runsEl) runsEl.textContent = String(dayStats.runs);
-    if (tokensEl) tokensEl.textContent = formatTokens(dayStats.tokens);
+    var shown = dayStats;
+    var total = null;
+    if (showsDayTotal()) {
+      total = dayTotal && dayTotal.day === dayKey ? dayTotal : null;
+      shown = total ? { runs: total.subagents, tokens: total.tokens } : { runs: 0, tokens: 0 };
+    }
+    if (runsEl) runsEl.textContent = String(shown.runs);
+    if (tokensEl) tokensEl.textContent = formatTokens(shown.tokens);
+    renderPartialBadge(total);
     if (fastestEl) {
       fastestEl.textContent = dayStats.fastestAgent ? roleLabel(dayStats.fastestAgent) : "n/a";
     }
+  }
+
+  /** The badge is built on first use; only fixed sentences reach its tooltip. */
+  function renderPartialBadge(total) {
+    var badge = document.getElementById("dailyPartial");
+    var show = !!(total && total.partial);
+    if (!badge) {
+      var head = show && dailyStatsEl && dailyStatsEl.querySelector(".card-head");
+      if (!head) return;
+      badge = document.createElement("span");
+      badge.id = "dailyPartial";
+      badge.className = "daily-partial";
+      badge.textContent = "partial";
+      head.appendChild(badge);
+    }
+    badge.hidden = !show;
+    if (!show) return;
+    var detail = Object.keys(PARTIAL_REASON)
+      .filter(function (code) {
+        return total.reasons.indexOf(code) >= 0;
+      })
+      .map(function (code) {
+        return PARTIAL_REASON[code];
+      })
+      .join(" ");
+    setTip(badge, "Partial total", detail);
+  }
+
+  function toCount(n) {
+    n = Number(n);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  }
+
+  /**
+   * Today's totals from the bridge. `day` is "YYYY-MM-DD" (lib/claude-code-day.js); any day but
+   * today is ignored. Shown only while setDayTotalMode(true) and the bench is Live.
+   * `projectId` is not read here: the caller passes only the selected project's totals.
+   * Returns true when the figures were taken.
+   */
+  function setDayTotal(total) {
+    ensureDay();
+    var parts = String((total && total.day) || "").split("-");
+    if (parts.map(Number).join("-") !== dayKey) return false;
+    dayTotal = {
+      day: dayKey,
+      tokens: toCount(total.tokens),
+      subagents: toCount(total.subagents),
+      partial: total.partial === true,
+      reasons: Array.isArray(total.reasons) ? total.reasons.slice() : []
+    };
+    renderDailyStats();
+    return true;
+  }
+
+  /** Off drops the stored day total and shows this window's figures again. */
+  function setDayTotalMode(on) {
+    dayTotalOn = !!on;
+    if (!dayTotalOn) dayTotal = null;
+    decorateDailyTips();
+    renderDailyStats();
   }
 
   function addTokens(n, role) {
@@ -1018,6 +1115,8 @@
     recordRun: recordRun,
     recordLiveSession: recordLiveSession,
     syncLiveSubs: syncLiveSubs,
+    setDayTotal: setDayTotal,
+    setDayTotalMode: setDayTotalMode,
     absorbBackfillSub: absorbBackfillSub,
     claimDailyRow: claimDailyRow,
     setReplaying: setReplaying,

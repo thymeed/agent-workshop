@@ -1123,6 +1123,7 @@
        when dated today and not counted before (claimDailyRow); older rows and History replays do not. */
     var bridgeReplay = ev.replay === true;
     if (!isReplay) noteSessionRow(ev);
+    if (!isReplay && !bridgeReplay && claudeDay) claudeDay.liveRow();
     var countsDaily = false;
     if (!isReplay && !alreadySeen) {
       var evRole = ev.role || "parent";
@@ -1475,6 +1476,30 @@
     renderSessionChip();
   }
 
+  /* Daily bench in Live on Claude Code: the bridge's total for today (dashboard/claude-day.js). */
+  var claudeDay = null;
+  function syncClaudeDay() {
+    if (!claudeDay && window.ClaudeDay && isBridgeOrigin) {
+      claudeDay = window.ClaudeDay.create({
+        cards: function () {
+          return AgentCards;
+        },
+        fetchTotal: function () {
+          return fetch(BRIDGE + "/api/claude/today").then(function (res) {
+            return res.ok ? res.json() : null;
+          });
+        },
+        active: function () {
+          return mode === "live" && view.currentSource() === "claude-code";
+        },
+        projectId: function () {
+          return currentProjectId;
+        }
+      });
+    }
+    if (claudeDay) claudeDay.sync();
+  }
+
   /** Card names (Log, Activity, Bill sub-rows) show only in Live on Claude Code. */
   function cardNamesOn() {
     return mode === "live" && view.currentSource() === "claude-code";
@@ -1665,6 +1690,7 @@
         projectPicker.value = currentProjectId;
       }
       applyBridgeSyncMeta(meta);
+      syncClaudeDay();
       demoBtn.classList.add("live-connected");
       demoBtn.textContent = "Connected";
       if (
@@ -1728,6 +1754,7 @@
         if (window.WorkshopSource) window.WorkshopSource.applySource(meta.source);
       }
       resetUI({ keepActive: false });
+      syncClaudeDay();
       demoBtn.classList.add("live-connected");
       demoBtn.textContent = "Connected";
       projects.updateFooterProject();
@@ -1846,6 +1873,7 @@
   /** Role names follow the page: Claude Code labels only in Live on Claude Code. */
   function syncRoleProfile() {
     renderSessionChip();
+    syncClaudeDay();
     window.RoleProfiles.apply(window.RoleProfiles.profileFor(mode, view.currentSource()));
     if (bill && typeof bill.syncLabels === "function") bill.syncLabels();
     // same moments (mode or source shown): the Insights honesty line names the source's router
