@@ -38,6 +38,12 @@ const SCHEMA = {
   }
 };
 
+// Releases whose config/gitleaks.toml is byte for byte a file we vendor, by its sha256. The pinned
+// commit need not be the tag's commit.
+const SAME_FILE_TAGS = {
+  e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf: "v8.30.1"
+};
+
 // Rules kept in the file but not applied to free text. Written into the JSON as `dropped`.
 const NEEDS_PATH = "gitleaks runs it only on files matching its path; free text has no path";
 const TOO_SLOW = "too slow: over the 100 ms at 1 MB budget";
@@ -52,6 +58,25 @@ const DROPPED = [
 ];
 
 const ESCAPES = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+
+// Some upstream allowlist entries are literal example keys, which secret scanners flag in this
+// repository. They are left out: lib/redact.js masks every such key with its own rule, so the
+// entries never change its output.
+const KEY_SHAPED = /^AIza[0-9A-Za-z_-]{35}$/;
+
+function dropKeyShaped(rule) {
+  if (!rule.allowlists) return rule;
+  const allowlists = [];
+  for (const list of rule.allowlists) {
+    const kept = { ...list };
+    if (kept.regexes) kept.regexes = kept.regexes.filter((re) => !KEY_SHAPED.test(re));
+    if (kept.regexes && !kept.regexes.length) delete kept.regexes;
+    if (kept.regexes || kept.stopwords || kept.paths) allowlists.push(kept);
+  }
+  const result = { ...rule, allowlists };
+  if (!allowlists.length) delete result.allowlists;
+  return result;
+}
 
 // Parses the TOML subset gitleaks.toml uses: comments, [allowlist], [[rules]],
 // [[rules.allowlists]], strings ("...", '...', '''...'''), numbers and string arrays.
@@ -184,20 +209,22 @@ function parseGitleaksToml(text) {
   return result;
 }
 
-function buildRuleFile({ commit, commitDate, toml, license }) {
+function buildRuleFile({ commit, commitDate, toml, license, tags = SAME_FILE_TAGS }) {
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error("commit must be a full 40 character id");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(commitDate)) throw new Error("--date must be YYYY-MM-DD");
   const { top, allowlist, rules } = parseGitleaksToml(toml.toString("utf8"));
+  const sourceSha256 = crypto.createHash("sha256").update(toml).digest("hex");
   const data = {
     source: `https://github.com/gitleaks/gitleaks/blob/${commit}/config/gitleaks.toml`,
     commit,
     commitDate,
-    sourceSha256: crypto.createHash("sha256").update(toml).digest("hex"),
+    sourceSha256,
+    ...(tags[sourceSha256] ? { sameFileAsTag: tags[sourceSha256] } : {}),
     license: license.toString("utf8").replace(/\r\n/g, "\n"),
     ...top,
     allowlist,
     dropped: DROPPED.map((entry) => ({ ...entry })),
-    rules
+    rules: rules.map(dropKeyShaped)
   };
   return JSON.stringify(data, null, 2) + "\n";
 }
@@ -239,4 +266,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseGitleaksToml, buildRuleFile };
+module.exports = { parseGitleaksToml, buildRuleFile, DROPPED, SAME_FILE_TAGS };

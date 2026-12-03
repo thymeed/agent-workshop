@@ -367,3 +367,48 @@ test("an allowlist word on another line does not stop a secret being masked", ()
   assert.ok(!out.includes(second), out);
   assert.ok(out.endsWith(`my_auth = ${R}`), out);
 });
+
+// One of upstream's allowlist examples, encoded so that scanners do not flag this file.
+const UPSTREAM_EXAMPLE = Buffer.from(
+  "QUl6YVN5QW5MQTdOZmVMcXVXMXRKRnB4X2VRQ3hvWC1vbzZZeUlz",
+  "base64"
+).toString("utf8");
+
+test("an upstream gcp-api-key example string is still masked", () => {
+  const sample = UPSTREAM_EXAMPLE;
+  for (const input of [sample, `see ${sample} here`, JSON.stringify({ k: sample })]) {
+    const out = redactString(input);
+    assert.ok(out.includes("[REDACTED]") && !out.includes(sample), "example left in the clear");
+  }
+});
+
+test("the gitleaks layer on its own masks an upstream gcp-api-key example", () => {
+  // Upstream allows this string. The vendored file no longer holds that allowlist.
+  assert.equal(applyGitleaksRules(UPSTREAM_EXAMPLE), R);
+});
+
+test("an empty secret group masks nothing", () => {
+  const rule = { regex: "key=([a-z0-9]*)end", secretGroup: 1 };
+  assert.equal(run(rule, "key=end"), "key=end");
+  assert.equal(run(rule, "key=q7rt2wend"), `key=${R}end`);
+});
+
+test("a stopword matches a secret written in uppercase", () => {
+  const rule = { regex: "key=([A-Za-z]+)", allowlists: [{ stopwords: ["example"] }] };
+  assert.equal(run(rule, "key=ABCEXAMPLEXYZ"), "key=ABCEXAMPLEXYZ");
+  assert.equal(run(rule, "key=ABCSECRETXYZ"), `key=${R}`);
+});
+
+test("ranges found out of order or overlapping are all masked", () => {
+  const rules = loadRules(
+    [
+      { id: "late", regex: "(m4Xp)" },
+      { id: "early", regex: "(q7Rt)" },
+      { id: "wide", regex: "(Vz3 Nc6Hd)" },
+      { id: "inner", regex: "(3 Nc)" }
+    ],
+    {}
+  );
+  assert.equal(applyGitleaksRules("q7Rt x m4Xp", rules), `${R} x ${R}`);
+  assert.equal(applyGitleaksRules("q7Rt Vz3 Nc6Hd m4Xp", rules), `${R} ${R} ${R}`);
+});
