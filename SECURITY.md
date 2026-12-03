@@ -34,9 +34,17 @@ server component, no telemetry, and no outbound network calls.
 - **Secrets are redacted before write.** The local event log runs strings through
   pattern matching for API keys, tokens, passwords, bearer headers, and private key
   blocks before persisting.
+- **Cursor command text is redacted before display.** A Shell or AwaitShell command
+  shown in a Live row or the Session Log goes through the same redactor first, then is
+  cut to 80 characters. The check is best effort.
 - **Event log is local and short-lived.** It lives in the OS app-data profile, never
   the repository, is mode `0o600` in a `0o700` directory on POSIX, and entries older
   than 30 days are pruned on start.
+- **Claude Code command previews are redacted before display.** A Bash call with no
+  description shows the first line of its command, after the same redactor, with local
+  folder paths hidden, cut to 72 characters. The check is best effort: a secret in a
+  format the redactor does not know shows there, and so can part of a folder name with a
+  space in a path that is neither quoted nor escaped.
 - **Alerts carry no content.** Desktop and in-app alerts include agent name and
   status only — never prompt text, file paths, or file contents.
 - **Electron renderer is locked down.** `nodeIntegration: false`,
@@ -51,7 +59,18 @@ These are deliberate and known, not defects:
   and origin checks defend against _other websites_, not against local code. Do not
   run the bridge on a shared or untrusted machine.
 - **Redaction is best-effort.** It matches known credential shapes. A secret in an
-  unrecognized format can still be written to the local event log.
+  unrecognized format can still be written to the local event log, and it can still
+  show in a Cursor Shell command row. Known cases that may leak:
+  - The `freemius-secret-key`, `hashicorp-tf-password`, `kubernetes-secret-yaml` and
+    `nuget-config-password` rules from gitleaks are not applied. gitleaks runs them
+    only on certain file types, and the text redacted here has no file path.
+  - The gitleaks `curl-auth-header` and `curl-auth-user` rules are not applied: both
+    are too slow on large input. The dashboard's own `curl -u` and header rules cover
+    the common forms, but not all of them. A quoted password after a user name (`-u user:"pass"`, `-u user:'pass'`,
+    `-u "user":"pass"`) can leak. So can the token in `Authorization: Api-Token <token>`,
+    whether it is in a `curl` `-H` argument (double or single quotes), a `--header=`
+    argument or a plain header line. `X-Key:` and `Key:` headers are caught only when
+    the value looks random.
 - **Builds are unsigned.** No code-signing certificate is configured, so Windows
   and macOS will warn on first launch. Verify the artifact hash if that matters to
   you.
