@@ -95,7 +95,7 @@
   }
 
   /** Activity drawer column. `body` and `detail` come from transcripts; always escaped. */
-  function appendLog(role, message, msgClass, timeStr) {
+  function appendLog(role, message, msgClass, timeStr, iso) {
     if (!d.sessionLog) return;
     if (logEmptyEl && logEmptyEl.parentNode) {
       logEmptyEl.parentNode.removeChild(logEmptyEl);
@@ -116,8 +116,26 @@
       '">' +
       d.escapeHtml(message) +
       "</span>";
-    d.sessionLog.appendChild(line);
+    var at = Date.parse(iso || "");
+    if (!isNaN(at)) line.setAttribute("data-at", String(at));
+    d.sessionLog.insertBefore(line, lateSlot(at));
     d.sessionLog.scrollTop = d.sessionLog.scrollHeight;
+  }
+
+  /* Where a row stamped `at` goes: before the first timed row after it, so a late event sits at
+     its own time. Equal or untimed rows keep arrival order. Returns null to append. */
+  function lateSlot(at) {
+    if (isNaN(at)) return null;
+    var kids = d.sessionLog.children;
+    var slot = null;
+    for (var i = kids.length - 1; i >= 0; i--) {
+      var k = kids[i];
+      var stamp = k.getAttribute("data-at");
+      if (stamp === null) continue;
+      if (Number(stamp) > at) slot = k;
+      else break;
+    }
+    return slot;
   }
 
   function paintColumn(list, host, fallback) {
