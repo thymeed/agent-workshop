@@ -46,7 +46,7 @@ One bullet per file: path, then its role. Moved out of CLAUDE.md so it is read o
 - `test/fixtures/claude-code/real/`: Sanitized real-shape Claude Code sessions under neutral names (`C--proj-demo`, `-home-user-demo`); the oversize line, cut-off tail and partial-usage line are labelled synthetic
 - `lib/claude-code-parse.js`: Pure Claude Code transcript parser: rows, usage, delegation, task notifications; never exposes prompt/result text or raw paths; `state.roleModels` keeps the models as written per role
 - `lib/redact.js`: `redactString`, the secret rules for free text (keys, tokens, passwords, bearer, signed-URL parameters, URL credentials); pure, shared by `lib/event-log.js` and the Claude Code parser, which must not load the event log; the JWT rule is a linear helper (`redactJwt`) with the same matches as the old regex
-- `test/unit/redact.test.js`: Pins `redactJwt` against the old JWT regex (fixed list and seeded fuzz) and its linear time on a 256 KB input (growth ratio)
+- `test/unit/redact.test.js`: Pins `redactJwt` against the old JWT regex (fixed list and seeded fuzz)
 - `lib/gitleaks-apply.js`: applies the vendored gitleaks rules to free text (RE2 to JS regex conversion, allowlists, entropy); `DROPPED_RULES` is read from the JSON `dropped` list
 - `lib/gitleaks-rules.json`: generated gitleaks rule file (222 rules, pinned commit, MIT license text, `dropped` list); do not edit by hand
 - `scripts/vendor-gitleaks-rules.js`: hand-run generator for the rule file (writes `dropped`); the app and CI never run it
