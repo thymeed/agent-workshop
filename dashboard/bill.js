@@ -114,6 +114,13 @@
       if (els[key + "Name"]) els[key + "Name"].textContent = subRowLabel(key);
       if (els[key + "In"]) setInTip(els[key + "In"], key, usage()[key]);
     });
+    /* Claude Code always hides the legacy Haiku sub-rows (their lanes take the place);
+       Demo and Cursor hide them only while Haiku lanes exist. Screen only. */
+    var haikuLanes = laneList(usage().haiku).length > 0;
+    ["explorer", "researcher"].forEach(function (key) {
+      var legacy = els[key + "In"] && els[key + "In"].parentNode;
+      if (legacy) legacy.hidden = (d.cardNames && d.cardNames()) || haikuLanes;
+    });
   }
 
   /* Wire roles are slot keys; these are the names the Claude Code cards show for them. */
@@ -178,11 +185,6 @@
         setInTip(cells[1], key, item.lane, item.label);
         cells[2].textContent = m.formatTokens(item.lane.out);
         cells[4].textContent = m.formatMoney(m.bucketCost(m.rateKeyFor(key), item.lane));
-      });
-      if (key !== "haiku") return;
-      ["explorer", "researcher"].forEach(function (sub) {
-        var legacy = els[sub + "In"] && els[sub + "In"].parentNode;
-        if (legacy) legacy.hidden = list.length > 0;
       });
     });
   }
