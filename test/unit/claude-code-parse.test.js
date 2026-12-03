@@ -1485,3 +1485,13 @@ test("SYNTHETIC: a Bash description drops every character that draws nothing bef
     assert.equal(detail, "echo [REDACTED]", point.toString(16));
   }
 });
+
+test("SYNTHETIC: an emoji keeps its variation selector in labels and rows", () => {
+  for (const point of [0x2764, 0x26a0]) {
+    const emoji = String.fromCodePoint(point, 0xfe0f);
+    const rows = toolRows("Read", { file_path: emoji });
+    /* the message goes through displayText and cleanRow, the path through cleanRow */
+    assert.equal(rows[0].message, "read · " + emoji);
+    assert.equal(rows[0].activity.path, emoji);
+  }
+});
