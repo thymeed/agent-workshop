@@ -675,3 +675,13 @@ test("Shell detail keeps a short plain command and is cut to 80 characters", () 
   const out = parse.toolActivity({ name: "Shell", input: { command: plain } });
   assert.equal(out.detail, plain.slice(0, 79) + "…");
 });
+
+test("Shell detail drops every character that draws nothing before redacting", () => {
+  const key = "sk-" + "Kq7Zp2".repeat(3);
+  const points = [0x34f, 0x115f, 0x1160, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xe0000, 0xe0041, 0xe007f];
+  for (const point of points) {
+    const command = "echo " + key.slice(0, 5) + String.fromCodePoint(point) + key.slice(5);
+    const detail = parse.toolActivity({ name: "Shell", input: { command } }).detail;
+    assert.equal(detail, "echo [REDACTED]", point.toString(16));
+  }
+});
