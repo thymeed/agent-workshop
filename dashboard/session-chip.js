@@ -29,8 +29,12 @@
     return state;
   }
 
-  /** One row's full ISO time. Earliest row sets started; a late older row never moves last back. */
-  function noteRow(state, iso) {
+  /**
+   * One applied row ({ iso, source }). Earliest row sets started; a late older row never moves last
+   * back. The bridge's own status lines are not session rows: they carry the time they were sent.
+   */
+  function noteRow(state, row) {
+    var iso = row && row.source !== "bridge" ? row.iso : null;
     var t = typeof iso === "string" ? Date.parse(iso) : NaN;
     if (!isFinite(t)) return state;
     if (state.started === null || t < state.started) state.started = t;

@@ -26,6 +26,7 @@ const view = (s, o) => {
   return { show: r.show, text: r.text };
 };
 const hm = (h, m) => C.hhmm(new Date(2026, 11, 3, h, m, 0).getTime());
+const note = (s, iso, source) => C.noteRow(s, { iso, source });
 
 test("connected with no row yet says it waits for the first reply", () => {
   const s = C.create();
@@ -33,45 +34,54 @@ test("connected with no row yet says it waits for the first reply", () => {
 });
 
 test("first row sets started and last row to the same time", () => {
-  const s = C.noteRow(C.create(), at(14, 2));
+  const s = note(C.create(), at(14, 2));
   assert.equal(view(s, ON).text, "Live · started 14:02 · last row 14:02");
 });
 
 test("later rows move last row forward and keep started", () => {
   const s = C.create();
-  C.noteRow(s, at(14, 2));
-  C.noteRow(s, at(14, 5));
+  note(s, at(14, 2));
+  note(s, at(14, 5));
   assert.equal(view(s, ON).text, "Live · started 14:02 · last row 14:05");
 });
 
 test("a late older row does not move last row backwards or started forwards", () => {
   const s = C.create();
-  C.noteRow(s, at(14, 5));
-  C.noteRow(s, at(14, 1));
+  note(s, at(14, 5));
+  note(s, at(14, 1));
   assert.equal(view(s, ON).text, "Live · started 14:01 · last row 14:05");
-  C.noteRow(s, at(14, 3));
+  note(s, at(14, 3));
   assert.equal(view(s, ON).text, "Live · started 14:01 · last row 14:05");
 });
 
 test("a reset drops the previous session's times and waits again", () => {
   const s = C.create();
-  C.noteRow(s, at(14, 2));
+  note(s, at(14, 2));
   C.reset(s);
   assert.equal(view(s, ON).text, "New session · waiting for first reply");
-  C.noteRow(s, at(15, 0));
+  note(s, at(15, 0));
   assert.equal(view(s, ON).text, "Live · started 15:00 · last row 15:00");
+});
+
+test("the bridge's own status line does not end the wait or move the times", () => {
+  const s = C.create();
+  note(s, at(15, 0), "bridge");
+  assert.equal(view(s, ON).text, "New session · waiting for first reply");
+  note(s, at(14, 2), "session");
+  note(s, at(15, 0), "bridge");
+  assert.equal(view(s, ON).text, "Live · started 14:02 · last row 14:02");
 });
 
 test("bad or missing row times are ignored", () => {
   const s = C.create();
-  C.noteRow(s, "not a date");
-  C.noteRow(s, undefined);
+  note(s, "not a date");
+  note(s, undefined);
   assert.equal(view(s, ON).text, "New session · waiting for first reply");
 });
 
 test("a History replay shows the session's start time, whatever the live state", () => {
   const s = C.create();
-  C.noteRow(s, at(14, 2));
+  note(s, at(14, 2));
   const replayStart = new Date(2026, 11, 2, 9, 7, 0).getTime();
   assert.deepEqual(view(s, Object.assign({}, ON, { replayStart })), {
     show: true,
@@ -81,7 +91,7 @@ test("a History replay shows the session's start time, whatever the live state",
 
 test("Leaving replay (replayStart null) restores the live text", () => {
   const s = C.create();
-  C.noteRow(s, at(14, 2));
+  note(s, at(14, 2));
   const replaying = view(s, Object.assign({}, ON, { replayStart: 0 }));
   assert.equal(replaying.text.startsWith("Replay · "), true);
   assert.equal(view(s, ON).text, "Live · started 14:02 · last row 14:02");
@@ -89,7 +99,7 @@ test("Leaving replay (replayStart null) restores the live text", () => {
 
 test("hidden for Demo, Cursor, and a bridge that is down", () => {
   const s = C.create();
-  C.noteRow(s, at(14, 2));
+  note(s, at(14, 2));
   assert.deepEqual(view(s, { claudeSource: false, connected: true, replayStart: null }), {
     show: false,
     text: ""

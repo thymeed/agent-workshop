@@ -1465,7 +1465,7 @@
     document.getElementById("hudSessionValue").textContent = r.text;
   }
   function noteSessionRow(ev) {
-    if (sessionChip && ev && ev.iso) window.WorkshopSessionChip.noteRow(sessionChip, ev.iso);
+    if (sessionChip) window.WorkshopSessionChip.noteRow(sessionChip, ev);
     renderSessionChip();
   }
 
