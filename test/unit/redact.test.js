@@ -1730,6 +1730,20 @@ test("a HAR pair inside a JSON string with the value first is redacted for each 
   }
 });
 
+test("two value-first HAR pairs inside one JSON string are both redacted", () => {
+  for (const name of ["Cookie", "Authorization", "x-api-key"]) {
+    const a = JSON.stringify({ value: CRED1, name });
+    const b = JSON.stringify({ value: CRED2, name });
+    const text = JSON.stringify({ log: a + " " + b });
+    const out = redactString(text);
+    assert.equal(
+      JSON.parse(out).log,
+      JSON.stringify({ value: RED, name }) + " " + JSON.stringify({ value: RED, name }),
+      name
+    );
+  }
+});
+
 test("a non-secret HAR name with the value first inside a JSON string is left alone", () => {
   const inner = JSON.stringify({ value: "text" + "/html", name: "Accept" });
   const text = JSON.stringify({ log: inner });
@@ -1777,6 +1791,14 @@ test("a run of exactly 64 hex characters is left alone", () => {
   assert.equal(redactString(text), text);
 });
 
+test("a run of exactly 32, 40 or 64 uppercase hex characters that include a digit is left alone", () => {
+  const hexUp = (n) => "A1".repeat(Math.ceil(n / 2)).slice(0, n);
+  for (const n of [32, 40, 64]) {
+    const text = "x " + hexUp(n) + " y";
+    assert.equal(redactString(text), text, String(n));
+  }
+});
+
 test("a run of 39 or 41 hex characters is redacted", () => {
   assert.equal(redactString("x " + hexRun(39) + " y"), "x [REDACTED] y");
   assert.equal(redactString("x " + hexRun(41) + " y"), "x [REDACTED] y");
@@ -1795,6 +1817,11 @@ test("a 32-hex UUID without hyphens is left alone", () => {
 test("a long run followed by a file extension is a file name and is left alone", () => {
   const text = "file " + mixRun(40) + ".json end";
   assert.equal(redactString(text), text);
+});
+
+test("a long run is still redacted when a file extension appears later, not immediately after it", () => {
+  const text = "x " + mixRun(40) + " and later foo.json";
+  assert.equal(redactString(text), "x [REDACTED] and later foo.json");
 });
 
 test("base64 with plus, slash and up to two = padding is redacted as one run", () => {
