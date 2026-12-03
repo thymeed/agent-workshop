@@ -1250,6 +1250,47 @@ test("every secret-looking name is redacted in its header, JSON and HAR shapes",
   }
 });
 
+test("an access token HAR or form field is redacted in every spelling and order", () => {
+  const q = EQ;
+  const escaped = (name, value) =>
+    "{" +
+    q +
+    "name" +
+    q +
+    ": " +
+    q +
+    name +
+    q +
+    ", " +
+    q +
+    "value" +
+    q +
+    ": " +
+    q +
+    value +
+    q +
+    "}";
+  const reversed = (name, value) => '{"value": "' + value + '", "name": "' + name + '"}';
+  for (const name of ["access-token", "access_token", "accesstoken", "accessToken"]) {
+    assert.equal(redactString(harPair(name, CRED1)), harPair(name, RED), name);
+    assert.equal(redactString(reversed(name, CRED2)), reversed(name, RED), name);
+    assert.equal(redactString(escaped(name, CRED3)), escaped(name, RED), name);
+    assert.equal(
+      redactString("name=" + name + "&value=" + CRED1 + "&page=2"),
+      "name=" + name + "&value=[REDACTED]&page=2",
+      name
+    );
+  }
+});
+
+test("a HAR or form field name that only resembles access token is left alone", () => {
+  for (const name of ["access-tokens", "access-token-url", "my-access-token", "access token"]) {
+    for (const s of [harPair(name, "shown"), "name=" + name + "&value=shown"]) {
+      assert.equal(redactString(s), s);
+    }
+  }
+});
+
 test("a name that is only secret as a HAR field is left alone as a plain JSON key", () => {
   for (const s of [
     '{"key": "value"}',
@@ -1677,4 +1718,96 @@ test("an escaped JSON value cut off before the outer closing quote is redacted",
     assert.equal(out, wrap(RED));
     JSON.parse(out);
   }
+});
+
+test("a HAR pair inside a JSON string with the value first is redacted for each key and the JSON stays valid", () => {
+  for (const name of ["Cookie", "Authorization", "x-api-key"]) {
+    const inner = JSON.stringify({ value: "fake" + "C1", name });
+    const text = JSON.stringify({ log: inner });
+    const out = redactString(text);
+    assert.notEqual(out, text);
+    assert.equal(JSON.parse(out).log, JSON.stringify({ value: "[REDACTED]", name }));
+  }
+});
+
+test("a non-secret HAR name with the value first inside a JSON string is left alone", () => {
+  const inner = JSON.stringify({ value: "text" + "/html", name: "Accept" });
+  const text = JSON.stringify({ log: inner });
+  assert.equal(redactString(text), text);
+});
+
+/* Long-run tests: every token is built at runtime from "Gz1" or "a1" pieces. */
+const mixRun = (n) => "Gz1".repeat(Math.ceil(n / 3)).slice(0, n);
+const hexRun = (n) => "a1".repeat(Math.ceil(n / 2)).slice(0, n);
+
+test("a run of 32 base64 characters with a letter and a digit is redacted", () => {
+  assert.equal(redactString("x " + mixRun(32) + " y"), "x [REDACTED] y");
+});
+
+test("a run of 31 characters with a letter and a digit is left alone", () => {
+  const text = "x " + mixRun(31) + " y";
+  assert.equal(redactString(text), text);
+});
+
+test("a run of 32 or more letters only is left alone", () => {
+  /* "Gz" is not hex, so the hex exemption does not cover it. */
+  const text = "x " + "Gz".repeat(16) + " y";
+  assert.equal(redactString(text), text);
+  const longer = "x " + "Gz".repeat(20) + " y";
+  assert.equal(redactString(longer), longer);
+});
+
+test("a run of 32 or more digits only is left alone", () => {
+  const text = "x " + "1".repeat(32) + " y";
+  assert.equal(redactString(text), text);
+});
+
+test("a run of 32 digits and symbols with no letter is left alone", () => {
+  const text = "x " + "12+/".repeat(8) + " y";
+  assert.equal(redactString(text), text);
+});
+
+test("a run of exactly 40 hex characters is left alone", () => {
+  const text = "x " + hexRun(40) + " y";
+  assert.equal(redactString(text), text);
+});
+
+test("a run of exactly 64 hex characters is left alone", () => {
+  const text = "x " + "ab12".repeat(16) + " y";
+  assert.equal(redactString(text), text);
+});
+
+test("a run of 39 or 41 hex characters is redacted", () => {
+  assert.equal(redactString("x " + hexRun(39) + " y"), "x [REDACTED] y");
+  assert.equal(redactString("x " + hexRun(41) + " y"), "x [REDACTED] y");
+});
+
+test("a hyphenated 8-4-4-4-12 UUID is left alone", () => {
+  const text = "id 12345678-abcd-4ef0-8123-abcdef012345 end";
+  assert.equal(redactString(text), text);
+});
+
+test("a 32-hex UUID without hyphens is left alone", () => {
+  const text = "id 0123456789abcdef0123456789abcdef end";
+  assert.equal(redactString(text), text);
+});
+
+test("a long run followed by a file extension is a file name and is left alone", () => {
+  const text = "file " + mixRun(40) + ".json end";
+  assert.equal(redactString(text), text);
+});
+
+test("base64 with plus, slash and up to two = padding is redacted as one run", () => {
+  const body = "Ab1+/Xy2".repeat(5).slice(0, 34);
+  assert.equal(redactString("x " + body + "== y"), "x [REDACTED] y");
+});
+
+test("a hyphen or underscore splits a run, so two 16-character halves are left alone", () => {
+  const text = "x " + mixRun(16) + "-" + mixRun(16) + " y";
+  assert.equal(redactString(text), text);
+});
+
+test("= padding does not count toward the 32 characters", () => {
+  const text = "x " + mixRun(31) + "== y";
+  assert.equal(redactString(text), text);
 });
