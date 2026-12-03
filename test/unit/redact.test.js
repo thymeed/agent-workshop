@@ -1269,15 +1269,23 @@ test("near misses of the -U, --proxy-user and JSON-only key rules are left alone
     "diff -U3 a.txt b.txt",
     "git log -U 3",
     "tool --proxy-user proxy:" + CRED1,
-    JSON.stringify({ id_tokens: CRED1 }),
-    JSON.stringify({ client_secrets: CRED2 }),
     JSON.stringify({ "pwd x": CRED3 }),
-    JSON.stringify({ refresh_tokens: CRED1 }),
-    JSON.stringify({ "x-api-keys": CRED2 }),
-    JSON.stringify({ "x-auth-tokens": CRED3 }),
     JSON.stringify({ "Proxy-Authorization-note": CRED1 })
   ]) {
     assert.equal(redactString(s), s, s);
+  }
+});
+
+test("JSON keys id_tokens, client_secrets, refresh_tokens, x-api-keys and x-auth-tokens are masked", () => {
+  const cases = [
+    [{ id_tokens: CRED1 }, { id_tokens: "[REDACTED]" }],
+    [{ client_secrets: CRED2 }, { client_secrets: "[REDACTED]" }],
+    [{ refresh_tokens: CRED1 }, { refresh_tokens: "[REDACTED]" }],
+    [{ "x-api-keys": CRED2 }, { "x-api-keys": "[REDACTED]" }],
+    [{ "x-auth-tokens": CRED3 }, { "x-auth-tokens": "[REDACTED]" }]
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(redactString(JSON.stringify(input)), JSON.stringify(expected));
   }
 });
 
@@ -1484,4 +1492,11 @@ test("a single-quoted key value keeps its quotes and the text after it", () => {
 test("curl -u and --user followed by a tab redact the argument", () => {
   assert.equal(redactString("curl -u\tuser:" + CRED1), "curl -u\t" + RED);
   assert.equal(redactString("curl --user\tuser:" + CRED3), "curl --user\t" + RED);
+});
+
+test("a plain Proxy-Authorization header keeps its scheme word", () => {
+  assert.equal(
+    redactString("Proxy-Authorization: Basic " + CRED1),
+    "Proxy-Authorization: Basic [REDACTED]"
+  );
 });
