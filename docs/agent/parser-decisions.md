@@ -1,6 +1,6 @@
 # Claude Code parser decisions (unit 2)
 
-Owner decisions for `lib/claude-code-parse.js`. Read before changing the parser or the ingest that feeds it.
+My decisions for `lib/claude-code-parse.js`. Read before changing the parser or the ingest that feeds it.
 
 - Notification dedupe key = JSON.stringify([toolUseId,status,subagentTokens,toolUses,durationMs]).
 - WebFetch URLs host+path only, http/https allowlist.
