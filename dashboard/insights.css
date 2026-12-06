@@ -1,4 +1,4 @@
-/* Cursor Agents · Insights drawer sheet */
+/* agent-workshop · Insights drawer sheet */
 
 .insights-root,
 .history-replay-host,
@@ -126,7 +126,6 @@
 .insights-eyebrow {
   font-size: 10px;
   letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--insights-muted);
 }
 

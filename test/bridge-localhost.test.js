@@ -248,7 +248,7 @@ async function main() {
       path: "/",
       headers: baseHeaders
     });
-    if (html.status !== 200 || !/Model Routing/i.test(html.body)) {
+    if (html.status !== 200 || !/<title>agent-workshop<\/title>/.test(html.body)) {
       errors.push("dashboard HTML not served for localhost");
     }
   } finally {

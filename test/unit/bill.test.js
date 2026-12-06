@@ -99,7 +99,6 @@ test("render paints every model row and the hud totals", () => {
   assert.equal(t.billEls.haikuCost.textContent, "$0.50");
   assert.equal(t.billEls.sessionTotal.textContent, "$4.50");
   assert.equal(t.deps.hud.sessionCost.textContent, "$4.50");
-  assert.equal(t.deps.hud.tokens.textContent, "1.0M", "hud tokens track the haiku row");
 });
 
 test("render shows the all-Opus comparison and the multiplier", () => {
@@ -406,7 +405,7 @@ test("(e) Bill: later output-only rows of a long Haiku request bill at the long 
   assert.equal(t.billEls.sessionTotal.textContent, t.billEls.haikuCost.textContent);
 });
 
-test("(g) HUD Haiku tokens and the daily counters include cache tokens", () => {
+test("(g) the daily counters include cache tokens", () => {
   const t = load();
   const live = [];
   t.seen.mode = "live";
@@ -420,7 +419,6 @@ test("(g) HUD Haiku tokens and the daily counters include cache tokens", () => {
     out: 4
   });
   assert.deepEqual(live, [[2305, "explorer"]], "live daily tokens = in + cache + out");
-  assert.equal(t.deps.hud.tokens.textContent, "2K", "hud = haiku in + cache + out (2305)");
 
   const d = load();
   const demo = [];

@@ -10,7 +10,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Starting Cursor Agents Live bridge...
+echo Starting agent-workshop Live bridge...
 echo Dashboard: http://127.0.0.1:3847/
 echo Leave this window open. Press Ctrl+C to stop.
 echo.

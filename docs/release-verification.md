@@ -26,14 +26,14 @@ space, GitHub has rewritten the asset name and you should compare the hashes by 
 
 ```powershell
 # in the folder holding the downloads, with SHA256SUMS.txt in the same folder
-$expected = (Select-String -Path .\SHA256SUMS.txt -Pattern "AgentWorkshop\.exe$").Line.Split(" ")[0]
-(Get-FileHash -Algorithm SHA256 .\AgentWorkshop.exe).Hash.ToLower() -eq $expected
+$expected = (Select-String -Path .\SHA256SUMS.txt -Pattern "agent-workshop\.exe$").Line.Split(" ")[0]
+(Get-FileHash -Algorithm SHA256 .\agent-workshop.exe).Hash.ToLower() -eq $expected
 ```
 
 `True` means the file matches the manifest. To check a single file without the manifest:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\AgentWorkshop.exe
+Get-FileHash -Algorithm SHA256 .\agent-workshop.exe
 ```
 
 ### macOS
@@ -43,7 +43,7 @@ Get-FileHash -Algorithm SHA256 .\AgentWorkshop.exe
 shasum -a 256 -c SHA256SUMS.txt
 
 # or a single file
-shasum -a 256 Cursor-Agents-Model-Routing-*.dmg
+shasum -a 256 agent-workshop-*.dmg
 ```
 
 `-c` prints `OK` per file and `FAILED` for any mismatch (missing files are reported too — download all
@@ -56,7 +56,7 @@ assets if you want a clean run).
 sha256sum -c SHA256SUMS.txt
 
 # or a single file (the filename carries the version)
-sha256sum Cursor-Agents-Model-Routing-*.AppImage
+sha256sum agent-workshop-*.AppImage
 ```
 
 Both tools exit non-zero on any mismatch. Compare the printed hash to the line in `SHA256SUMS.txt`

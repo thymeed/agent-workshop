@@ -30,7 +30,7 @@ async function smokeDemoFile(browser) {
   await page.waitForSelector("#viewStage.on", { timeout: 5000 });
 
   const title = await page.title();
-  if (!/Model Routing/i.test(title)) errors.push("unexpected title: " + title);
+  if (title !== "agent-workshop") errors.push("unexpected title: " + title);
 
   const cssOk = await page.evaluate(() => {
     const link = document.querySelector('link[rel="stylesheet"][href*="styles.css"]');

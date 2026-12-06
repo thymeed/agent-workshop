@@ -291,7 +291,7 @@
     var detail =
       roleLabel(role) +
       (model ? " · " + model : "") +
-      " · Cursor Agents station · " +
+      " · agent-workshop station · " +
       (STATE_TIP[state] || state);
     setTip(el, tip, detail);
     el.setAttribute("aria-label", tip);

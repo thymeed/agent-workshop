@@ -1,7 +1,7 @@
 {
   "name": "agent-workshop",
   "version": "1.4.1",
-  "description": "Cursor Agents · Model Routing. Electron desktop dashboard with in-process live bridge",
+  "description": "agent-workshop. Electron desktop dashboard with in-process live bridge",
   "main": "electron/main.js",
   "author": {
     "name": "Thymeed",
@@ -49,7 +49,7 @@
   },
   "build": {
     "appId": "com.cursor.agents.model-routing",
-    "productName": "Cursor Agents Model Routing",
+    "productName": "agent-workshop",
     "copyright": "Copyright © thymeed",
     "icon": "assets/icon.png",
     "directories": {
@@ -87,7 +87,7 @@
       ],
       "category": "public.app-category.developer-tools",
       "identity": null,
-      "artifactName": "Cursor-Agents-Model-Routing-${version}-${arch}.${ext}"
+      "artifactName": "agent-workshop-${version}-${arch}.${ext}"
     },
     "linux": {
       "target": [
@@ -95,7 +95,7 @@
         "deb"
       ],
       "category": "Development",
-      "artifactName": "Cursor-Agents-Model-Routing-${version}-${arch}.${ext}"
+      "artifactName": "agent-workshop-${version}-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": true,
@@ -103,11 +103,11 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Cursor Agents Model Routing",
-      "artifactName": "Cursor-Agents-Model-Routing-Setup-${version}.${ext}"
+      "shortcutName": "agent-workshop",
+      "artifactName": "agent-workshop-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "AgentWorkshop.exe"
+      "artifactName": "agent-workshop.exe"
     },
     "afterAllArtifactBuild": "./scripts/copy-exe.js"
   },

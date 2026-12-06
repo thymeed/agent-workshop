@@ -393,7 +393,7 @@ Claude Code source (known limits, found while building it; none of them is a cra
 
 - The merged branch `fix/snooze-sound-suppression` is gone locally and on the
   remote; there is nothing to delete.
-- Repo-root `AgentWorkshop.exe` is rebuilt via `npm run pack` after user-facing
+- Repo-root `agent-workshop.exe` is rebuilt via `npm run pack` after user-facing
   changes; it is gitignored and never committed.
 - The top-level `state/` directory is empty and is referenced nowhere in the tree.
   Git cannot track an empty directory, so it has no effect on the repo. Left in

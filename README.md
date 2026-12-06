@@ -1,12 +1,10 @@
 # agent-workshop
 
-**Cursor Agents · Model Routing**
-
 [![CI](https://github.com/thymeed/agent-workshop/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/thymeed/agent-workshop/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.4.1-informational)](CHANGELOG.md)
 
-Desktop dashboard that shows how a Cursor Agents session routes work across Opus (parent), Fable (advisor), Worker (Sonnet), and Explorer / Researcher (Haiku).
+Desktop dashboard that shows how an agent session routes work across Opus (parent), Fable (advisor), Worker (Sonnet), and Explorer / Researcher (Haiku).
 
 ![Demo workshop stage: block agents at stations, merge portal, and session HUD](docs/preview.png)
 
@@ -19,14 +17,14 @@ The main viewport is an agent workshop: five pixel-cast block agents at fixed st
 - **Avatars.** Rect body and square eyes. Role is fill color only: no mouths, round faces, or letter initials.
 - **Chrome.** Header Stage | Insights | History picks which drawer sheet owns the lower panel. The workshop stage stays visible.
 - **Drawers.** Session Bill, Activity, Insights, History/Replay, Session Log, and Stations under the stage.
-- **HUD.** Session cost, active role, subagents, effort, and Haiku token chips.
+- **HUD.** Session cost, active role, subagents and effort chips.
 - Demo scripted Play and Live SSE both drive the stage. History replay (play / pause / scrub / speed) uses the same workshop engine. Leaving History stops transport and leaves the last replay frame until Demo or Live runs again.
 - Token and session figures are illustrative, not official Cursor billing.
 - Optional Web Audio cues are muted by default. Use the header sound toggle (stored in `localStorage`); the slider beside it sets volume. Cues are synthesized, not sampled, and mixed through a master gain and a limiter so overlapping cues cannot clip. They are role-tinted, so an Opus crate and a Haiku crate do not sound identical. Alert **snooze** also silences workshop audio and desktop toasts until you un-snooze, and stays in effect across an app restart.
 
 ### Primary launch
 
-Double-click repo-root `AgentWorkshop.exe` (from `npm run pack` or `npm run build` via `scripts/copy-exe.js`; gitignored `*.exe`), or run `npm start` while developing. Window title: Cursor Agents · Model Routing. The live bridge runs in-process in Electron. No CMD window and no separate `node.exe` console.
+Double-click repo-root `agent-workshop.exe` (from `npm run pack` or `npm run build` via `scripts/copy-exe.js`; gitignored `*.exe`), or run `npm start` while developing. Window title: agent-workshop. The live bridge runs in-process in Electron. No CMD window and no separate `node.exe` console.
 
 A second launch focuses the existing window (single-instance lock) and does not bind another bridge on the same port.
 
@@ -104,7 +102,7 @@ Windows portable `.exe` (primary launch, silent GUI):
 npm run pack
 ```
 
-Builds the portable single-file exe and copies it to repo-root `AgentWorkshop.exe` (via `scripts/copy-exe.js`). Double-click that root file. No install, no sibling DLLs.
+Builds the portable single-file exe and copies it to repo-root `agent-workshop.exe` (via `scripts/copy-exe.js`). Double-click that root file. No install, no sibling DLLs.
 
 Full pass with the NSIS installer:
 
@@ -120,13 +118,13 @@ npm run pack:linux   # AppImage + deb
 npm run build        # current platform, all configured targets
 ```
 
-Artifacts land in `dist/`. The repo-root `AgentWorkshop.exe` copy is Windows-only; on other platforms `scripts/copy-exe.js` logs a skip instead of failing. macOS builds are unsigned (no Developer ID), so Gatekeeper needs a right-click → Open on first launch.
+Artifacts land in `dist/`. The repo-root `agent-workshop.exe` copy is Windows-only; on other platforms `scripts/copy-exe.js` logs a skip instead of failing. macOS builds are unsigned (no Developer ID), so Gatekeeper needs a right-click → Open on first launch.
 
-| File                                          | Use                                          |
-| --------------------------------------------- | -------------------------------------------- |
-| `AgentWorkshop.exe` (repo root)               | Primary launch: portable GUI, no install     |
-| `dist\AgentWorkshop.exe`                      | Same portable artifact before/after copy     |
-| `Cursor Agents Model Routing Setup x.x.x.exe` | Optional NSIS installer (`npm run pack:win`) |
+| File                             | Use                                          |
+| -------------------------------- | -------------------------------------------- |
+| `agent-workshop.exe` (repo root) | Primary launch: portable GUI, no install     |
+| `dist\agent-workshop.exe`        | Same portable artifact before/after copy     |
+| `agent-workshop-Setup-x.x.x.exe` | Optional NSIS installer (`npm run pack:win`) |
 
 Packaged apps use the Windows GUI subsystem: no console window on launch. There is no `.cmd` wrapper.
 
@@ -137,7 +135,7 @@ Do not copy `dist\win-unpacked\*.exe` to the repo root alone. That naked Electro
 Git already ignores `dist/`, `*.exe`, and `node_modules/`. Source of truth is GitHub + `npm install` / `npm run pack`. Safe to delete locally anytime:
 
 - Entire `dist\` folder (unpacked trees, portable duplicates, NSIS setup, blockmaps)
-- Stale root `AgentWorkshop.exe` / legacy `*Portable*.exe` (recreate with `npm run pack`)
+- Stale root `agent-workshop.exe` / legacy `*Portable*.exe` (recreate with `npm run pack`)
 - Electron/builder caches under `%LOCALAPPDATA%\electron*` / `%LOCALAPPDATA%\electron-builder*` if you are reclaiming a lot of space (next pack re-downloads)
 
 Keep `node_modules\` unless you are ready for a full `npm ci` / `npm install` (large reinstall). Never delete `.git` or source files.

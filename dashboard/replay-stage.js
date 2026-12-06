@@ -1,5 +1,5 @@
 /**
- * Cursor Agents · Replay → stage adapter
+ * agent-workshop · Replay → stage adapter
  * Maps history events → live-shaped stage events (shared applyLiveEvent engine).
  * window.ReplayStage.mapHistoryEvent / seek / applyOne
  */

@@ -1,5 +1,5 @@
 /**
- * Cursor Agents · Insights panel
+ * agent-workshop · Insights panel
  * Self-contained: window.Insights.init(containerEl, { demo })
  * Demo loads test/fixtures/history-demo.json (with inlined fallback).
  * Live fetches GET /api/history?since=&session=
@@ -1097,7 +1097,7 @@
         '<div class="insights-brand">' +
         '<div class="insights-mascot" aria-hidden="true" data-tip="Insights mascot" data-tip-detail="Decorative block agent. Cost numbers come from transcript token estimates."><span class="insights-mascot-mouth"></span></div>' +
         "<div>" +
-        '<div class="insights-eyebrow" data-tip="Cursor Agents" data-tip-detail="Same app shell as the stage and station cards.">Cursor Agents · Workshop</div>' +
+        '<div class="insights-eyebrow" data-tip="agent-workshop" data-tip-detail="Same app shell as the stage and station cards.">agent-workshop</div>' +
         '<h2 class="insights-title" data-tip="Insights" data-tip-detail="Forecast spend, cheaper-model suggestions, session replay, and what-if pricing.">Insights</h2>' +
         '<p class="insights-config-hint" data-estimates-glossary data-tip="Estimates glossary" data-tip-detail="Token math from transcript activity. Not an official invoice.">' +
         "Estimates · not official invoices" +

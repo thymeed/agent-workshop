@@ -1,12 +1,12 @@
-# Cursor Agents · Model Routing Dashboard
+# agent-workshop
 
 Guidance for AI agents working in this repo.
 
 ## What this is
 
-A **Cursor Agents** model-routing dashboard: visualize how a session routes work across parent (Opus), advisor (Fable), worker (Sonnet), and explorer/researcher (Haiku).
+**agent-workshop** is a model-routing dashboard: visualize how a session routes work across parent (Opus), advisor (Fable), worker (Sonnet), and explorer/researcher (Haiku).
 
-The workshop stage and station cards use **pixel-cast block agents** (rect sprites, station pads/shelves, merge portal) under **Cursor Agents** branding.
+The workshop stage and station cards use **pixel-cast block agents** (rect sprites, station pads/shelves, merge portal) under **agent-workshop** branding.
 
 Stack:
 
@@ -14,7 +14,7 @@ Stack:
 - **Live bridge.** `live-bridge.js` (Node localhost server; tails agent-transcripts JSONL, SSE). In Claude Code mode (the default) it selects the newest project when none is selected (at start and on a switch to Claude Code; a pick is never overridden), and tails the selected project's newest session (`lib/claude-code-ingest.js`) and streams its rows as events: the first catch-up is a silent replay (rows marked `replay`, no alerts, not added to the daily bench there (it shows `GET /api/claude/today`, the total over all of today's sessions of the project), no ship celebration, no fastest timing), and the live phase starts only after a poll whose ingest facts say the parent was read to its end with nothing capped or waiting; only later finish/error rows alert; a new session clears the stage and replays; the Cursor event log is never written, and the Cursor History API stays off there (the History sheet instead lists the project's older sessions from the last 14 days, read-only, replay only)
 - **Electron desktop.** Windowed app; bridge runs in-process (`npm start` / packaged `.exe`).
 
-Chrome: header **Stage | Insights | History** selects which **drawer sheet** owns the lower panel (workshop stage stays visible). **Stations**, Bill, Activity, Log, **Insights**, and **History** sheets live under the stage. **Replay** (History) drives the stage via `replay-stage.js` (play/pause/scrub/speed). **HUD** chips are the single status strip (session $, active role, subs, effort, haiku tokens). **TipLayer** (`tips.js`) covers chrome, stage, cards, Insights, History, and alerts via `data-tip` / `data-tip-detail`.
+Chrome: header **Stage | Insights | History** selects which **drawer sheet** owns the lower panel (workshop stage stays visible). **Stations**, Bill, Activity, Log, **Insights**, and **History** sheets live under the stage. **Replay** (History) drives the stage via `replay-stage.js` (play/pause/scrub/speed). **HUD** chips are the single status strip (session $, active role, subs, effort). **TipLayer** (`tips.js`) covers chrome, stage, cards, Insights, History, and alerts via `data-tip` / `data-tip-detail`.
 
 ## Key files
 
@@ -35,10 +35,10 @@ Opens the dashboard window. Bridge runs **in-process** (no separate CMD popup).
 **Packaged root exe** (after `npm run pack` or `npm run build`):
 
 ```bat
-AgentWorkshop.exe
+agent-workshop.exe
 ```
 
-Copied to the repo root by `scripts/copy-exe.js` from `dist\AgentWorkshop.exe` (portable only, never `win-unpacked`). Gitignored `*.exe` / `dist/`. Same silent GUI as Electron, no CMD popup.
+Copied to the repo root by `scripts/copy-exe.js` from `dist\agent-workshop.exe` (portable only, never `win-unpacked`). Gitignored `*.exe` / `dist/`. Same silent GUI as Electron, no CMD popup.
 
 **Local bloat:** `dist\`, root `*.exe`, and builder caches are rebuildable (`npm run pack`). Safe to delete; prefer keeping `node_modules` unless doing a deliberate `npm ci`. See README "Local disk cleanup".
 
@@ -61,16 +61,16 @@ Options: `--port N`, `--dir <agent-transcripts path>` (or `CURSOR_TRANSCRIPTS`).
 
 ## Conventions
 
-- Brand as **Cursor Agents** (pixel-cast block agents).
+- Brand as **agent-workshop** (pixel-cast block agents).
 - Desktop exe: **no CMD popups.** Keep the live bridge in-process inside Electron; root portable exe is the primary packaged launch path.
-- After user-facing UI/desktop changes, refresh repo-root **`AgentWorkshop.exe`** via `npm run pack` (portable) or `npm run build` (`scripts/copy-exe.js`, portable only, never naked win-unpacked). `*.exe` is gitignored; still copy locally for the user.
+- After user-facing UI/desktop changes, refresh repo-root **`agent-workshop.exe`** via `npm run pack` (portable) or `npm run build` (`scripts/copy-exe.js`, portable only, never naked win-unpacked). `*.exe` is gitignored; still copy locally for the user.
 - Keep `live-bridge.js` **reusable** from CLI and from Electron (same module/API surface).
 - Prefer **minimal dependencies** (bridge today is Node stdlib only).
 - **Do not commit secrets** (`.env*`, tokens, credentials). Ignore `dist/`, `*.exe`, and `node_modules` via `.gitignore`. Local `dist\` / stale exes are safe to delete and rebuild from git + npm.
 - Before **commit + push** of product changes, run the full local gate: `npm run ci` (ESLint, `format:check`, smoke tests, packaging check). That is the pre-push gate; `.github/workflows/ci.yml` re-runs the same sequence on Ubuntu, Windows, and macOS, plus an unpacked packaging build per platform.
 - **Cross-platform builds.** `npm run build` targets the current platform; `npm run pack:win` / `pack:mac` / `pack:linux` target one explicitly, and `npm run pack` is the Windows portable shortcut. macOS and Linux artifacts are produced but unsigned.
 - **Node 24** (active LTS) is the supported runtime, declared as `engines.node` in `package.json`. CI runs it on all three platforms.
-- The repo is named **`agent-workshop`** while the product keeps the **Cursor Agents · Model Routing** name (`model-routing-dashboard.html`, appId `com.cursor.agents.model-routing`, the window/product name, and the `cursor-agents-model-routing` app-data folder). That split is deliberate; do not "fix" it into one name.
+- The app, product and repo name is **`agent-workshop`**. Some internal identifiers keep their older values on purpose, so that installs and stored data carry over: appId `com.cursor.agents.model-routing`, the data folders `cursor-agents-model-routing` and `cursor-agents-model-routing-config`, `BRIDGE_ID`, and the file name `model-routing-dashboard.html`. Electron's `userData` folder and single-instance lock follow the top-level `name` in `package.json` (`agent-workshop`), not `build.productName`; do not rename `name` or add a top-level `productName` (`test/unit/app-name.test.js` pins this). "Cursor" still names a data source (Cursor transcripts and History).
 
 ## Limits (don't "fix" these away casually)
 

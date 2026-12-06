@@ -59,11 +59,6 @@
     els.sessionTotal.textContent = m.formatMoney(sessionTotal);
     els.allOpus.textContent = m.formatMoney(allOpus);
     if (d.hud.sessionCost) d.hud.sessionCost.textContent = m.formatMoney(sessionTotal);
-    if (d.hud.tokens) {
-      d.hud.tokens.textContent = m.formatTokens(
-        m.bucketInput(u.haiku) + ((u.haiku && u.haiku.out) || 0)
-      );
-    }
 
     if (sessionTotal > 0 && allOpus > sessionTotal) {
       var mult = allOpus / Math.max(sessionTotal, 0.0001);

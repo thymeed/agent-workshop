@@ -13,7 +13,7 @@ body:
     attributes:
       label: Where
       options:
-        - Packaged app (AgentWorkshop.exe / dmg / AppImage)
+        - Packaged app (agent-workshop.exe / dmg / AppImage)
         - Electron via npm start
         - Headless bridge + browser
         - Demo mode (file:// static HTML)

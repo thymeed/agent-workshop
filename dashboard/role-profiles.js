@@ -52,7 +52,7 @@
       cardTips: {
         opus: {
           name: "Opus",
-          nameDetail: "Main session lead (Cursor Agents parent)",
+          nameDetail: "Main session lead (agent-workshop parent)",
           role: "Main session",
           roleDetail: "Parent agent that routes work and delegates to subagents",
           effort: "Effort · high",
