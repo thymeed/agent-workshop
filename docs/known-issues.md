@@ -73,11 +73,13 @@ Last reviewed: 2026-10-16 (post-audit of the Live transcript path).
   `npm audit` reported 18 (4 moderate, 13 high, 1 critical), including
   `electron` ≤ 41.10.5 — the runtime of the packaged app, not only a build tool.
   Upgraded to `electron@44.7.2` and `electron-builder@26.15.3`. The critical `tar`
-  advisory and every `electron` advisory are gone. 8 moderate remain, all one
-  `sprintf-js` denial-of-service reached through `electron-builder`'s build-time
-  download chain (`@electron/get` → `global-agent` → `roarr`), which never runs in
-  the shipped app. npm's suggested fix is a downgrade to `electron-builder@26.5.0`,
-  so it is left alone deliberately. `package.json` `allowScripts` was repinned from
+  advisory and every `electron` advisory are gone. 8 moderate remained then, all one
+  `sprintf-js` denial-of-service in `electron-builder`'s build-time download chain,
+  and were left alone. On 2026-12-05 `npm audit` listed 11 findings (3 low, 8
+  moderate), none from `sprintf-js`, and `npm audit --omit=dev` listed 0. These
+  `package.json` overrides clear them: `@electron/asar` 4.3.4 (ESM only, loaded
+  through Node's `require(esm)`), `rimraf` 2.2.8 under `temp`, and `minimatch`
+  11.0.10. `package.json` `allowScripts` was repinned from
   `electron@33.4.11` to `electron@44.7.2` and `electron-winstaller` denied, because
   Electron 44 dropped its `postinstall` hook and fetches its binary on first use.
 
