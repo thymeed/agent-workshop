@@ -60,6 +60,7 @@ const total = (tokens, subagents, reasons = []) => ({
   day: "2026-06-15",
   tokens,
   subagents,
+  fastest: null,
   partial: reasons.length > 0,
   reasons
 });
@@ -247,4 +248,65 @@ test("a child written today is counted although its parent file is from yesterda
   session(dir, "a", [say("m1", YESTERDAY, [1000, 1000])], MIDNIGHT - 1000);
   child(dir, "a", "late", [say("m2", EARLY, [10, 5])]);
   assert.deepStrictEqual(run(dir), total(15, 1));
+});
+
+/* The sanitized real fixture's planner delegation: Agent call, async launch, notification. */
+const REAL = fs
+  .readFileSync(path.join(__dirname, "../fixtures/claude-code/real/C--proj-demo/s1.jsonl"), "utf8")
+  .split("\n");
+const CALL_ID = "toolu_0ceb8eb47d0ceedc28e62a05";
+const pick = (...needles) => JSON.parse(REAL.find((l) => needles.every((n) => l.includes(n))));
+/** One delegation from those real lines; only ids, times, type, status and duration change. */
+function delegation(n, { ms, t = EARLY, status = "completed", role = "planner", repeatAt }) {
+  const call = pick('"name":"Agent"', CALL_ID);
+  call.message.content[0].input.subagent_type = role;
+  const launch = pick('"async_launched"', CALL_ID);
+  const note = pick('"operation":"enqueue"', CALL_ID);
+  note.content = note.content
+    .replace(">completed<", ">" + status + "<")
+    .replace(/<duration_ms>\d+</, "<duration_ms>" + ms + "<");
+  const at = (obj, when) =>
+    JSON.stringify({ ...obj, timestamp: new Date(when).toISOString() }).replaceAll(
+      CALL_ID,
+      "toolu_demo" + n
+    );
+  const lines = [at(call, t), at(launch, t), at(note, t)];
+  if (repeatAt !== undefined) lines.push(at(note, repeatAt));
+  return lines;
+}
+const fastestOf = (dir) => run(dir).fastest;
+
+test("fastest: the smallest completed duration across two sessions, with its role", () => {
+  const dir = project();
+  session(dir, "a", delegation(1, { ms: 9000 }));
+  session(dir, "b", delegation(2, { ms: 4000, role: "reviewer" }));
+  session(dir, "c", delegation(3, { ms: 7000, role: "worker" }));
+  assert.deepStrictEqual(fastestOf(dir), { role: "reviewer", durationMs: 4000 });
+});
+
+test("fastest: yesterday is excluded, also when its notification repeats today", () => {
+  const dir = project();
+  session(dir, "a", [
+    ...delegation(1, { ms: 10, t: YESTERDAY, repeatAt: EARLY }),
+    ...delegation(2, { ms: 5000, t: MIDNIGHT })
+  ]);
+  assert.deepStrictEqual(fastestOf(dir), { role: "planner", durationMs: 5000 });
+});
+
+test("fastest: failed, killed, stopped, unknown, zero, the Lead and unknown calls are out", () => {
+  const dir = project();
+  const orphan = delegation(9, { ms: 5 })[2];
+  session(dir, "a", [
+    ...delegation(1, { ms: 10, status: "failed" }),
+    ...delegation(2, { ms: 11, status: "killed" }),
+    ...delegation(3, { ms: 12, status: "stopped" }),
+    ...delegation(4, { ms: 13, status: "later-status" }),
+    ...delegation(5, { ms: 0 }),
+    ...delegation(6, { ms: 14, role: "lead" }),
+    ...delegation(8, { ms: 15, t: NEXT }),
+    orphan
+  ]);
+  assert.strictEqual(fastestOf(dir), null);
+  session(dir, "b", delegation(7, { ms: 1 }));
+  assert.deepStrictEqual(fastestOf(dir), { role: "planner", durationMs: 1 });
 });

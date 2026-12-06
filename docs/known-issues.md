@@ -403,4 +403,7 @@ Claude Code source (known limits, found while building it; none of them is a cra
     sessions (newest first), 32 MB per session, 128 MB in all and 500 subagent files per session, and
     skips a line longer than the 256 KB read chunk. Past a limit the bench shows what was counted
     with a "partial" badge. A very long session stays partial for the rest of the day. The read is
-    synchronous and is repeated at most every 10 s. "Quickest" still covers this window only.
+    synchronous and is repeated at most every 10 s. "Quickest" is the fastest subagent run completed today
+    in the same read, so a partial total can miss a faster one. Only runs that end in a
+    task-notification with a duration are timed: an Agent call that returns without one (not
+    async) is not. The Lead and runs that did not complete are not counted.
