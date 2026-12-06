@@ -3,9 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cursor Agents · Model Routing</title>
+    <meta name="theme-color" content="#0a0e0f" />
+    <title>agent-workshop</title>
     <!--
-  Model Routing Dashboard. Cursor Agents
+  agent-workshop dashboard
 
   Demo (static):
     Double-click this file, or open it in a browser (file://).
@@ -33,20 +34,10 @@
     <link rel="stylesheet" href="dashboard/alerts.css" />
   </head>
   <body>
+    <a class="skip-link" href="#workshop">Skip to Workshop Stage</a>
     <div class="wrap" id="app" data-view-mode="stage">
       <header>
         <div class="header-top">
-          <div class="title-row">
-            <div class="eyebrow" data-tip="Cursor Agents" data-tip-detail="Model-routing workshop">
-              CURSOR AGENTS · MODEL ROUTING
-            </div>
-            <span
-              class="pill-new"
-              data-tip="Haiku 5.5"
-              data-tip-detail="Fast scout lane · explore & research stay read-only"
-              >NEW · HAIKU 5.5</span
-            >
-          </div>
           <div class="mode-bar">
             <div class="seg" role="group" aria-label="Source">
               <button
@@ -159,6 +150,7 @@
                 type="button"
                 class="sound-btn"
                 id="soundBtn"
+                aria-label="Workshop sound"
                 aria-pressed="false"
                 title="Sound off (click to unmute)"
                 data-tip="Workshop sound"
@@ -223,10 +215,12 @@
         </div>
         <h1
           class="headline"
-          data-tip="Agent workshop"
+          translate="no"
+          tabindex="0"
+          data-tip="agent-workshop"
           data-tip-detail="Watch stations light up as work routes across agents"
         >
-          Agent <em>workshop.</em>
+          agent-<em>workshop</em>
         </h1>
         <div class="role-pills" aria-label="Role summary">
           <span
@@ -298,7 +292,7 @@
             </button>
           </div>
         </aside>
-        <div class="workshop" id="workshop" aria-label="Agent workshop stage">
+        <div class="workshop" id="workshop" tabindex="-1" aria-label="agent-workshop stage">
           <div
             class="asks-bridge"
             id="asksLabel"
@@ -663,12 +657,6 @@
                 data-tip="Effort"
                 data-tip-detail="How hard the session is leaning · from demo narrative or live"
                 >effort <strong id="hudEffort">mixed</strong></span
-              >
-              <span
-                class="hud-chip"
-                data-tip="Haiku tokens"
-                data-tip-detail="Illustrative Haiku in+out · scout fuel from transcripts"
-                >haiku <strong id="hudTokens">0</strong></span
               >
               <span
                 class="hud-chip source-chip"

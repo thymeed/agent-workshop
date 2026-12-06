@@ -48,7 +48,7 @@ function billTotal(rows) {
   bill.init({
     state,
     billEls,
-    hud: { sessionCost: el(), tokens: el(), subs: el(), effort: el() },
+    hud: { sessionCost: el(), subs: el(), effort: el() },
     advisorCallsEl: el(),
     billMath,
     getMode: () => "demo",

@@ -98,7 +98,6 @@
   var hudActiveRole = document.getElementById("hudActiveRole");
   var hudSubs = document.getElementById("hudSubs");
   var hudEffort = document.getElementById("hudEffort");
-  var hudTokens = document.getElementById("hudTokens");
   /** Estimates glossary. Bill + Insights share this trust-layer wording. */
   var ESTIMATES_DISCLAIMER = "Estimates · not official invoices";
   var hudSyncAge = document.getElementById("hudSyncAge");
@@ -1983,7 +1982,6 @@
     billEls: billEls,
     hud: {
       sessionCost: hudSessionCost,
-      tokens: hudTokens,
       subs: hudSubs,
       effort: hudEffort
     },

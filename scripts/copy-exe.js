@@ -1,5 +1,5 @@
 /**
- * Refresh the repo-root AgentWorkshop.exe from the packaged portable artifact.
+ * Refresh the repo-root agent-workshop.exe from the packaged portable artifact.
  * Windows-only: other platforms have no single-file portable exe and this is a no-op.
  *
  * Never copies dist/win-unpacked/*.exe. That binary needs ffmpeg.dll and sibling
@@ -11,16 +11,12 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
-const ROOT_NAME = "AgentWorkshop.exe";
+const ROOT_NAME = "agent-workshop.exe";
 const DIST = path.join(ROOT, "dist");
 const DEST = path.join(ROOT, ROOT_NAME);
-const LEGACY_ROOT_NAME = "CursorAgentsModelRouting-Portable.exe";
+const LEGACY_ROOT_NAMES = ["AgentWorkshop.exe", "CursorAgentsModelRouting-Portable.exe"];
 
-const PORTABLE_CANDIDATES = [
-  path.join(DIST, ROOT_NAME),
-  path.join(DIST, LEGACY_ROOT_NAME),
-  path.join(DIST, "Cursor Agents Model Routing.exe")
-];
+const PORTABLE_CANDIDATES = [path.join(DIST, ROOT_NAME)];
 
 /** First existing portable artifact. Never picks by mtime: a fresher win-unpacked exe is not a valid single-file launch. */
 function findSource() {
@@ -32,11 +28,18 @@ function findSource() {
   return null;
 }
 
-function removeLegacyRootCopy() {
-  const legacy = path.join(ROOT, LEGACY_ROOT_NAME);
-  if (!fs.existsSync(legacy) || !fs.statSync(legacy).isFile()) return;
-  fs.unlinkSync(legacy);
-  console.log("copy-exe: removed legacy", path.relative(ROOT, legacy));
+/** An old copy that is still running cannot be deleted on Windows: say so, never fail the build. */
+function removeLegacyRootCopies() {
+  for (const name of LEGACY_ROOT_NAMES) {
+    const legacy = path.join(ROOT, name);
+    if (!fs.existsSync(legacy) || !fs.statSync(legacy).isFile()) continue;
+    try {
+      fs.unlinkSync(legacy);
+      console.log("copy-exe: removed legacy", path.relative(ROOT, legacy));
+    } catch (err) {
+      console.warn("copy-exe: could not remove legacy", name, "(still running?)", err.code);
+    }
+  }
 }
 
 /**
@@ -55,7 +58,7 @@ function copyRootExe(opts) {
   const src = findSource();
   if (!src) {
     const detail =
-      "no portable exe found under dist/ (e.g. dist/AgentWorkshop.exe). " +
+      "no portable exe found under dist/ (e.g. dist/agent-workshop.exe). " +
       "Run `npm run pack` or `npm run pack:win`.";
     if (required) {
       console.error("copy-exe: " + detail);
@@ -67,7 +70,7 @@ function copyRootExe(opts) {
   }
 
   fs.copyFileSync(src, DEST);
-  removeLegacyRootCopy();
+  removeLegacyRootCopies();
   console.log("copy-exe: refreshed", path.relative(ROOT, DEST), "←", path.relative(ROOT, src));
   return true;
 }

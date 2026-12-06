@@ -14,7 +14,7 @@ const { startBridge, stopBridge, BRIDGE_ID } = require(
 );
 
 const PORT = Number(process.env.CURSOR_BRIDGE_PORT || 3847);
-const WINDOW_TITLE = "Cursor Agents · Model Routing";
+const WINDOW_TITLE = "agent-workshop";
 
 let mainWindow = null;
 let bridgeOwned = false;
@@ -43,7 +43,7 @@ function showAgentAlert(alert) {
   if (!Notification.isSupported()) return;
   try {
     const n = new Notification({
-      title: "Cursor Agents",
+      title: WINDOW_TITLE,
       body: name + " · " + status,
       silent: false
     });

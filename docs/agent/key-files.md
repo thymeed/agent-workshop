@@ -33,7 +33,7 @@ One bullet per file: path, then its role. Moved out of CLAUDE.md so it is read o
 - `live-bridge.js`: Headless bridge: HTML + `/dashboard/*` + `/api/stream`, `/api/events`, `/api/status`, `/api/alerts`, `/api/snooze`, and in Claude Code mode the read-only `/api/claude/sessions` and `/api/claude/session?id=`
 - `start-live.cmd`: Windows CLI fallback to start the bridge with a visible console
 - `package.json`: Electron/desktop scripts + lint/test/ci
-- `scripts/copy-exe.js`: After `build`/`pack`: copy **portable** `dist/AgentWorkshop.exe` → repo-root (never win-unpacked); Windows-only, no-op elsewhere
+- `scripts/copy-exe.js`: After `build`/`pack`: copy **portable** `dist/agent-workshop.exe` → repo-root (never win-unpacked); Windows-only, no-op elsewhere
 - `electron/main.js`: Desktop window; start bridge in-process
 - `test/demo-smoke.test.js`: Demo-mode smoke (Playwright)
 - `test/cards-smoke.test.js`: Station cards / avatars / Live timing smoke

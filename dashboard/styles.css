@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0a0e0f;
   --surface: #101617;
   --surface-2: #141a1b;
@@ -64,6 +65,29 @@ body::after {
   opacity: 0.5;
 }
 
+/* Off screen until a keyboard user tabs to it */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 100;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: none;
+}
+
+h1.headline:focus-visible,
+.workshop:focus-visible {
+  outline: 2px solid var(--sonnet);
+  outline-offset: 2px;
+}
+
 .wrap {
   position: relative;
   z-index: 1;
@@ -79,45 +103,6 @@ body::after {
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 6px;
-}
-
-.title-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.eyebrow {
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--muted);
-  cursor: help;
-}
-
-.pill-new {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 11px;
-  border-radius: 999px;
-  border: 1px solid rgba(184, 240, 0, 0.28);
-  background: rgba(184, 240, 0, 0.1);
-  color: var(--haiku);
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  cursor: help;
-}
-
-.pill-new::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--haiku);
-  box-shadow: 0 0 8px rgba(184, 240, 0, 0.55);
 }
 
 .mode-bar {
@@ -405,9 +390,9 @@ body::after {
   border-color: rgba(62, 207, 255, 0.35);
 }
 
-.project-picker:focus {
-  outline: none;
-  border-color: rgba(62, 207, 255, 0.55);
+.project-picker:focus-visible {
+  outline: 2px solid var(--sonnet);
+  outline-offset: 2px;
 }
 
 .project-picker option {
@@ -422,6 +407,7 @@ h1.headline {
   margin: 4px 0 8px;
   letter-spacing: -0.02em;
   line-height: 1.12;
+  text-wrap: balance;
   cursor: help;
 }
 
