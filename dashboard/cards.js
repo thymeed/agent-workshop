@@ -70,7 +70,7 @@
   var replayingSince = 0;
   var dailyMode = "demo";
   var demoFixtureApplied = false;
-  /* Claude Code Live: Tokens and Subagents come from setDayTotal, not from this window's counts. */
+  /* Claude Code Live: Tokens, Subagents and Quickest come from setDayTotal, not from this window's counts. */
   var dayTotalOn = false;
   var dayTotal = null;
   var PARTIAL_REASON = {
@@ -407,7 +407,9 @@
       setTip(
         fastest.parentElement,
         "Quickest hand",
-        "Who wrapped a turn the fastest " + span + (dayOn ? " only" : "")
+        dayOn
+          ? "The quickest subagent run that completed today. The Lead is not timed"
+          : "Who wrapped a turn the fastest " + span
       );
     }
   }
@@ -803,13 +805,15 @@
     var total = null;
     if (showsDayTotal()) {
       total = dayTotal && dayTotal.day === dayKey ? dayTotal : null;
-      shown = total ? { runs: total.subagents, tokens: total.tokens } : { runs: 0, tokens: 0 };
+      shown = total
+        ? { runs: total.subagents, tokens: total.tokens, fastestAgent: total.fastestAgent }
+        : { runs: 0, tokens: 0, fastestAgent: null };
     }
     if (runsEl) runsEl.textContent = String(shown.runs);
     if (tokensEl) tokensEl.textContent = formatTokens(shown.tokens);
     renderPartialBadge(total);
     if (fastestEl) {
-      fastestEl.textContent = dayStats.fastestAgent ? roleLabel(dayStats.fastestAgent) : "n/a";
+      fastestEl.textContent = shown.fastestAgent ? roleLabel(shown.fastestAgent) : "n/a";
     }
   }
 
@@ -844,6 +848,12 @@
     return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
   }
 
+  /** The role of the bridge's fastest subagent, only if it is one of the fixed ids; else null. */
+  function timedRole(fastest) {
+    var role = fastest && toCount(fastest.durationMs) ? fastest.role : null;
+    return ["planner", "researcher", "worker", "reviewer"].indexOf(role) >= 0 ? role : null;
+  }
+
   /**
    * Today's totals from the bridge. `day` is "YYYY-MM-DD" (lib/claude-code-day.js); any day but
    * today is ignored. Shown only while setDayTotalMode(true) and the bench is Live.
@@ -858,6 +868,7 @@
       day: dayKey,
       tokens: toCount(total.tokens),
       subagents: toCount(total.subagents),
+      fastestAgent: timedRole(total.fastest),
       partial: total.partial === true,
       reasons: Array.isArray(total.reasons) ? total.reasons.slice() : []
     };

@@ -78,6 +78,22 @@ async function main() {
       out.fastestTip = document
         .getElementById("dailyFastest")
         .parentElement.getAttribute("data-tip-detail");
+      const hand = () => text("dailyFastest");
+      out.noFastest = hand();
+      AC.recordRun({ agent: "worker", durationMs: 1 });
+      out.windowOnly = hand();
+      AC.setDayTotal(total({ fastest: { role: "reviewer", durationMs: 4000 } }));
+      out.dayFastest = hand();
+      out.badFastest = [
+        { role: "parent", durationMs: 5 },
+        { role: "toString", durationMs: 5 },
+        { role: "worker", durationMs: 0 },
+        { role: "worker" }
+      ].map((fastest) => {
+        AC.setDayTotal(total({ fastest }));
+        return hand();
+      });
+      AC.setDayTotal(total({ partial: true, reasons: ["size-cap"] }));
       out.wrongDay = AC.setDayTotal(total({ day: "2000-01-01", tokens: 9 }));
       out.noArg = AC.setDayTotal();
       AC.addTokens(1000);
@@ -124,7 +140,11 @@ async function main() {
     assert.deepStrictEqual(pick(bench.on), ["5K", "3", true]);
     assert.strictEqual(bench.on.role, "On the floor today");
     assert.strictEqual(bench.on.detail, "Some session files were too large to read in full.");
-    assert.ok(/in this window only$/.test(bench.fastestTip), bench.fastestTip);
+    assert.ok(/completed today\. The Lead is not timed$/.test(bench.fastestTip), bench.fastestTip);
+    assert.strictEqual(bench.noFastest, "n/a");
+    assert.strictEqual(bench.windowOnly, "n/a");
+    assert.strictEqual(bench.dayFastest.toLowerCase(), "reviewer");
+    assert.deepStrictEqual(bench.badFastest, ["n/a", "n/a", "n/a", "n/a"]);
     assert.strictEqual(bench.wrongDay, false);
     assert.strictEqual(bench.noArg, false);
     assert.deepStrictEqual(pick(bench.afterRows), ["5K", "3", true]);

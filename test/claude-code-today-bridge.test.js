@@ -146,6 +146,7 @@ async function main() {
       assert.deepStrictEqual(Object.keys(r.json).sort(), [
         "asOf",
         "day",
+        "fastest",
         "ok",
         "partial",
         "projectId",
@@ -157,6 +158,7 @@ async function main() {
       assert.strictEqual(r.json.tokens, 150 + 1500 + 15);
       assert.strictEqual(r.json.subagents, 1);
       assert.strictEqual(r.json.partial, false);
+      assert.strictEqual(r.json.fastest, null);
       for (const bad of [PLANTED, PROMPT, "enc-a", "proj-demo", ".jsonl", "/home/", "\\\\"]) {
         assert.ok(!r.text.includes(bad), "the body carries none of: " + bad);
       }
@@ -178,6 +180,7 @@ async function main() {
     clock += 60000;
     const gone = (await mode.todayBody()).body;
     assert.strictEqual(gone.tokens, 0);
+    assert.strictEqual(gone.fastest, null);
     assert.strictEqual(gone.partial, true);
     assert.deepStrictEqual(gone.reasons, ["project-unreadable"]);
     console.log("claude code today bridge OK");
