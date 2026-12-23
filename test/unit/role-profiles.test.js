@@ -426,9 +426,9 @@ test("claude-code price rows: not used yet, then model not set once seen, while 
 });
 
 const PRICE_ROWS = {
-  opus: ["list price (Opus 5.5):", "$4 / $20"],
+  opus: ["list price (Opus 5.6):", "$4 / $20"],
   fable: ["list price (Fable 5.2):", "$8 / $40"],
-  sonnet: ["list price (Sonnet 5.5):", "$2 / $10"],
+  sonnet: ["list price (Sonnet 5.6):", "$2 / $10"],
   haiku: ["list price (Haiku 5.5):", "$0.10 / $0.50"]
 };
 
@@ -464,8 +464,8 @@ test("every family's row names its current model, whatever the id's own version"
   const RP = loadProfiles();
   RP.apply("claude-code");
   const ids = [
-    ["claude-opus-4-1", "Opus 5.5"],
-    ["claude-3-5-sonnet-latest", "Sonnet 5.5"],
+    ["claude-opus-4-1", "Opus 5.6"],
+    ["claude-3-5-sonnet-latest", "Sonnet 5.6"],
     ["claude-3-5-haiku-20241022", "Haiku 5.5"],
     ["claude-fable-5-1", "Fable 5.2"]
   ];
@@ -510,10 +510,10 @@ test("Haiku price tip carries the over-100k note; other families do not", () => 
   assert.ok(tips.explorer.priceDetail.includes("up to 100k tokens"));
   assert.equal(
     tips.opus.priceDetail,
-    "List price of Opus 5.5, $ per 1M tokens in/out · not a bill"
+    "List price of Opus 5.6, $ per 1M tokens in/out · not a bill"
   );
   assert.ok(tips.advisor.priceDetail.startsWith("List price of Fable 5.2, "));
-  assert.ok(tips.worker.priceDetail.startsWith("List price of Sonnet 5.5, "));
+  assert.ok(tips.worker.priceDetail.startsWith("List price of Sonnet 5.6, "));
   for (const slot of ["opus", "advisor", "worker"]) {
     assert.ok(!/over 100k/.test(tips[slot].priceDetail), slot);
   }
@@ -875,7 +875,7 @@ test("price row DOM is one text node plus one strong, built without parsing mark
     assert.equal(el.children[1].children.length, 0, slot + ": strong holds text only");
     assert.equal(el.innerHTMLWrites, 0);
   }
-  assert.equal(priceEls.opus.textContent, "list price (Opus 5.5): $4 / $20");
+  assert.equal(priceEls.opus.textContent, "list price (Opus 5.6): $4 / $20");
   assert.equal(priceEls.worker.textContent, "list price (Haiku 5.5): $0.10 / $0.50");
   assert.equal(priceEls.explorer.textContent, "no list price");
   assert.equal(priceEls.advisor.textContent, "model not set");
