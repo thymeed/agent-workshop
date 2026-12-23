@@ -393,11 +393,11 @@
    * this model, so it is never read as the price of the id's own version. Separate from
    * bill-math.js on purpose: the Bill keeps its own rates.
    */
-  // Source: https://docs.anthropic.com/en/docs/about-claude/pricing, checked 2026-11-15
+  // Source: https://docs.anthropic.com/en/docs/about-claude/pricing, checked 2026-12-23
   var LIST_PRICES = deepFreeze({
-    opus: { model: "Opus 5.5", in: 4, out: 20 },
+    opus: { model: "Opus 5.6", in: 4, out: 20 },
     fable: { model: "Fable 5.2", in: 8, out: 40 },
-    sonnet: { model: "Sonnet 5.5", in: 2, out: 10 },
+    sonnet: { model: "Sonnet 5.6", in: 2, out: 10 },
     haiku: {
       model: "Haiku 5.5",
       in: 0.1,
@@ -431,7 +431,7 @@
 
   /**
    * Price row for a slot under a snapshot: [text, strong text]. Cursor: fixed HTML strings.
-   * Claude Code: ["list price (Opus 5.5):", "$4 / $20"], ["", "model not set"], or ["no", "list price"].
+   * Claude Code: ["list price (Opus 5.6):", "$4 / $20"], ["", "model not set"], or ["no", "list price"].
    */
   function priceRowFor(p, slot) {
     if (p.prices) return p.prices[slot].slice();

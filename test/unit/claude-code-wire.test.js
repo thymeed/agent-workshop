@@ -255,8 +255,8 @@ test("resolveSlotModels: each alias becomes the latest full id", () => {
     own: {},
     declared: { planner: "opus", worker: "sonnet", researcher: "haiku" }
   });
-  assert.equal(m.advisor, "claude-opus-5-5");
-  assert.equal(m.worker, "claude-sonnet-5-5");
+  assert.equal(m.advisor, "claude-opus-5-6");
+  assert.equal(m.worker, "claude-sonnet-5-6");
   assert.equal(m.explorer, "claude-haiku-5-5");
   assert.equal(m.opus, "");
   assert.equal(m.researcher, "");
@@ -287,7 +287,7 @@ test("resolveSlotModels: an unknown alias stays unset, an observed model beats a
   });
   assert.equal(m.worker, "claude-sonnet-4-5");
   assert.equal(m.advisor, "");
-  assert.equal(m.researcher, "claude-opus-5-5", "case and the [1m] suffix are ignored");
+  assert.equal(m.researcher, "claude-opus-5-6", "case and the [1m] suffix are ignored");
 });
 
 test("resolveSlotModels: ids with .. or a backslash are refused (ids only reach text)", () => {
@@ -328,7 +328,7 @@ test("the parser remembers own and declared models per role, and the ingest hand
   assert.equal(m.declared.worker, "sonnet");
   const slots = W.resolveSlotModels(m);
   assert.equal(slots.opus, "claude-opus-4-1");
-  assert.equal(slots.worker, "claude-sonnet-5-5");
+  assert.equal(slots.worker, "claude-sonnet-5-6");
 });
 
 test("a synthetic model line does not become the Lead's model", () => {

@@ -613,9 +613,9 @@ async function main() {
     );
     assert.ok(rp.modelsOk);
     assert.deepStrictEqual(rp.priceFilled, [
-      "list price (Opus 5.5): <strong>$4 / $20</strong>",
+      "list price (Opus 5.6): <strong>$4 / $20</strong>",
       "list price (Fable 5.2): <strong>$8 / $40</strong>",
-      "list price (Sonnet 5.5): <strong>$2 / $10</strong>",
+      "list price (Sonnet 5.6): <strong>$2 / $10</strong>",
       "list price (Haiku 5.5): <strong>$0.10 / $0.50</strong>",
       "no <strong>list price</strong>"
     ]);
@@ -627,9 +627,9 @@ async function main() {
     assert.deepStrictEqual(
       data.roleProfiles.priceShape.map((p) => p.text),
       [
-        "list price (Opus 5.5): $4 / $20",
+        "list price (Opus 5.6): $4 / $20",
         "list price (Fable 5.2): $8 / $40",
-        "list price (Sonnet 5.5): $2 / $10",
+        "list price (Sonnet 5.6): $2 / $10",
         "list price (Haiku 5.5): $0.10 / $0.50",
         "no list price"
       ]

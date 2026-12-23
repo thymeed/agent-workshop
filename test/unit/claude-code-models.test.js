@@ -30,8 +30,8 @@ function loadProfiles() {
 }
 
 test("each bare alias resolves to its latest full id", () => {
-  assert.equal(resolveModelAlias("opus"), "claude-opus-5-5");
-  assert.equal(resolveModelAlias("sonnet"), "claude-sonnet-5-5");
+  assert.equal(resolveModelAlias("opus"), "claude-opus-5-6");
+  assert.equal(resolveModelAlias("sonnet"), "claude-sonnet-5-6");
   assert.equal(resolveModelAlias("haiku"), "claude-haiku-5-5");
 });
 
@@ -41,15 +41,15 @@ test("alias table is frozen and lists the three aliases", () => {
 });
 
 test("aliases ignore case and surrounding whitespace", () => {
-  assert.equal(resolveModelAlias("OPUS"), "claude-opus-5-5");
-  assert.equal(resolveModelAlias("  Sonnet\t"), "claude-sonnet-5-5");
+  assert.equal(resolveModelAlias("OPUS"), "claude-opus-5-6");
+  assert.equal(resolveModelAlias("  Sonnet\t"), "claude-sonnet-5-6");
   assert.equal(resolveModelAlias(" HAIKU "), "claude-haiku-5-5");
 });
 
 test("a [1m] context suffix resolves to the same id as the bare alias", () => {
-  assert.equal(resolveModelAlias("opus[1m]"), "claude-opus-5-5");
-  assert.equal(resolveModelAlias("sonnet[1m]"), "claude-sonnet-5-5");
-  assert.equal(resolveModelAlias("Opus[1M]"), "claude-opus-5-5");
+  assert.equal(resolveModelAlias("opus[1m]"), "claude-opus-5-6");
+  assert.equal(resolveModelAlias("sonnet[1m]"), "claude-sonnet-5-6");
+  assert.equal(resolveModelAlias("Opus[1M]"), "claude-opus-5-6");
 });
 
 test("inherit resolves to the parent's full id", () => {
@@ -61,7 +61,7 @@ test("inherit resolves to the parent's full id", () => {
 });
 
 test("inherit resolves an alias parent once", () => {
-  assert.equal(resolveModelAlias("inherit", "opus"), "claude-opus-5-5");
+  assert.equal(resolveModelAlias("inherit", "opus"), "claude-opus-5-6");
   assert.equal(resolveModelAlias("inherit", "Haiku[1m]"), "claude-haiku-5-5");
 });
 
@@ -170,8 +170,8 @@ test("each resolved id is accepted by RoleProfiles.setModels and gets a list pri
   const RP = loadProfiles();
   RP.apply("claude-code");
   const cases = [
-    ["opus", "Opus 5.5"],
-    ["sonnet", "Sonnet 5.5"],
+    ["opus", "Opus 5.6"],
+    ["sonnet", "Sonnet 5.6"],
     ["haiku", "Haiku 5.5"]
   ];
   for (const [alias, family] of cases) {
@@ -188,7 +188,7 @@ test("inherit with a known parent sets a priced model through setModels", () => 
   RP.apply("claude-code");
   const id = resolveModelAlias("inherit", "sonnet");
   assert.equal(RP.setModels({ worker: id }), true);
-  assert.equal(RP.priceRow("worker")[0], "list price (Sonnet 5.5):");
+  assert.equal(RP.priceRow("worker")[0], "list price (Sonnet 5.6):");
 });
 
 test("an unknown alias stays unset and shows model not set", () => {
