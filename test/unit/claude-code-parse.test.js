@@ -1681,3 +1681,22 @@ test("actor is none on the prompt and spawn rows and absent on every other row",
     ]
   );
 });
+
+test("#67: an isMeta line with text before an exact caveat element is still a turn row", () => {
+  const caveat = JSON.parse(L.localCommandCaveat()).message.content;
+  const line = JSON.stringify({ ...JSON.parse(L.userTurn("task text " + caveat)), isMeta: true });
+  const turns = turnRows(feedParent([line]));
+  assert.equal(turns.length, 1);
+  assert.deepEqual(turns[0].active, ["opus"]);
+});
+
+test("#67: an isMeta line with only the opening caveat tag is still a turn row", () => {
+  // nothing may follow the tag: with more text, the indexOf check alone would reject the line
+  const line = JSON.stringify({
+    ...JSON.parse(L.userTurn("<local-command-caveat>")),
+    isMeta: true
+  });
+  const turns = turnRows(feedParent([line]));
+  assert.equal(turns.length, 1);
+  assert.deepEqual(turns[0].active, ["opus"]);
+});
