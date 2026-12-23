@@ -638,3 +638,12 @@ test("a Bash command preview reaches the event redacted and with no local path",
   assert.equal(ev.message, "run · Bash");
   assert.equal(ev.activity.detail, "TRACE=1 [path] [REDACTED]");
 });
+
+test("actor passes only as none or parent, and ordinary rows have no actor key", () => {
+  const wired = (actor) => W.eventFromRow({ kind: "status", role: "parent", actor });
+  assert.equal(wired("none").actor, "none");
+  assert.equal(wired("parent").actor, "parent");
+  for (const bad of ["other", "", null, undefined, 1, ["none"]]) {
+    assert.equal("actor" in wired(bad), false, JSON.stringify(bad));
+  }
+});

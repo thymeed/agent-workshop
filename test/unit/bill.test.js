@@ -165,6 +165,20 @@ test("addUsage ignores empty and zero rows", () => {
   assert.deepEqual(t.seen.sparks, [], "nothing to spark for a zero row");
 });
 
+test("addUsage says whether tokens were counted", () => {
+  const t = load();
+  assert.equal(t.mod.addUsage({ role: "worker", in: 1, out: 0 }), true);
+  assert.equal(t.mod.addUsage({ role: "worker", in: 0, out: 0 }), false);
+  assert.equal(t.mod.addUsage(null), false);
+});
+
+test("addUsage with skipSpark counts the tokens and leaves the dot to the caller", () => {
+  const t = load();
+  assert.equal(t.mod.addUsage({ role: "worker", in: 3, out: 1 }, { skipSpark: true }), true);
+  assert.equal(t.state.usage.sonnet.in, 3);
+  assert.deepEqual(t.seen.sparks, []);
+});
+
 test("sparkRoleFor maps roles and models onto the five stations", () => {
   const t = load();
   assert.equal(t.mod.sparkRoleFor("advisor", "opus"), "advisor");
@@ -174,6 +188,9 @@ test("sparkRoleFor maps roles and models onto the five stations", () => {
   assert.equal(t.mod.sparkRoleFor("explorer", "haiku"), "explorer");
   assert.equal(t.mod.sparkRoleFor("researcher", "haiku"), "researcher");
   assert.equal(t.mod.sparkRoleFor("parent", "opus"), "opus");
+  assert.equal(t.mod.sparkRoleFor("parent", "sonnet"), "opus", "a Sonnet Lead is still the Lead");
+  assert.equal(t.mod.sparkRoleFor("parent", "haiku"), "opus");
+  assert.equal(t.mod.sparkRoleFor("parent", "fable"), "opus");
   assert.equal(t.mod.sparkRoleFor("", "unknown"), "opus");
 });
 

@@ -202,6 +202,8 @@
 
   /** Which station's spark an incoming usage row belongs to. */
   function sparkRoleFor(role, model) {
+    /* The Lead keeps its own station whatever model it runs on. */
+    if (role === "parent" || role === "opus") return "opus";
     if (role === "advisor" || role === "fable") return "advisor";
     if (role === "worker" || role === "sonnet") return "worker";
     if (role === "explorer") return "explorer";
@@ -212,17 +214,18 @@
     return "opus";
   }
 
-  /** Add one usage row to the session totals. opts.skipDaily skips the daily counter. */
+  /** Add one usage row to the session totals; true if it carried tokens. opts.skipDaily skips
+     the daily counter, opts.skipSpark leaves the stage dot to the caller. */
   function addUsage(usageRow, opts) {
     opts = opts || {};
-    if (!usageRow) return;
+    if (!usageRow) return false;
     var m = d.billMath;
     var role = String(usageRow.role || "").toLowerCase();
     var model = m.normalizeModel(usageRow.model, role);
     /* Clean parts: uncached in, out, cache read, cache write, and the row's long-prompt flag. */
     var parts = m.usageParts(usageRow);
     var tokens = parts.in + parts.cacheRead + parts.cacheWrite + parts.out;
-    if (!tokens) return;
+    if (!tokens) return false;
 
     var u = usage();
     m.addParts(u[model], parts);
@@ -239,13 +242,14 @@
     render();
 
     var spark = sparkRoleFor(role, model);
-    d.tipSpark(spark);
-    if (opts.skipDaily) return;
+    if (!opts.skipSpark) d.tipSpark(spark);
+    if (opts.skipDaily) return true;
     if (d.getMode() === "live" && d.cards() && typeof d.cards().addTokens === "function") {
       d.cards().addTokens(tokens, spark);
     } else {
       syncDailyStats();
     }
+    return true;
   }
 
   /** Replace the whole usage snapshot (demo beats, replay seek). */

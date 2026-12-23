@@ -387,6 +387,8 @@ function pushEvent(partial) {
     activity: partial.activity != null ? partial.activity : null,
     source: partial.source || "transcript"
   };
+  /* Only on the exception rows: "none" (nobody acted) or "parent" (the Lead acted, not role). */
+  if (partial.actor) ev.actor = partial.actor;
   events.push(ev);
   if (events.length > MAX_EVENTS) events.splice(0, events.length - MAX_EVENTS);
   broadcastSse(null, ev);
@@ -981,6 +983,8 @@ function handleTerminalLine(obj, filePath, isSub) {
       kind: "status",
       message: "turn ended · " + (terminal.status || "?") + " · " + terminal.reason,
       active: [roleToCard(role)],
+      /* The user stopped it, so no agent acted. */
+      actor: isCancellation(terminal.reason) ? "none" : null,
       source: src
     });
   }
@@ -1022,6 +1026,7 @@ function handleParentLine(obj, filePath) {
       message: "task / turn · " + body,
       active: ["opus"],
       usage,
+      actor: "none",
       source: src
     });
     recordHistoryFromTranscript({
@@ -1087,6 +1092,7 @@ function handleParentLine(obj, filePath) {
         usage,
         modelRaw: model.slug || null,
         modelLabel: model.label || null,
+        actor: "parent",
         source: src
       });
       const childId = resolveTaskChildAgentId(args, input);
@@ -1244,6 +1250,7 @@ function handleSubagentLine(obj, filePath, roleHint) {
       routeTo: roleToCard(role),
       tokensDelta: role === "explorer" || role === "researcher" ? estimateReadTokens(text) : 0,
       usage,
+      actor: "none",
       source: src
     });
     recordHistoryFromTranscript({

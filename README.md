@@ -12,7 +12,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ### Workshop overview
 
-The main viewport is an agent workshop: five pixel-cast block agents at fixed stations (Opus desk, Fable consult, Sonnet build, Explore / Research shelves). Agents walk paths and carry code crates into a central Merge portal. On ask or delegate, a small inbound route token (mini block sprite) travels along the pulse path into the target station.
+The main viewport is an agent workshop: five pixel-cast block agents at fixed stations (Opus desk, Fable consult, Sonnet build, Explore / Research shelves). Agents walk paths and carry code crates into a central Merge portal. In Live, each agent action pops a dot over that agent's head and sends a crate to the portal; the dot shows a `$` when the action reported tokens. A handoff shows on the Lead; your prompts, a subagent's start notice and a Cursor turn you stop show neither. On ask or delegate, a small inbound route token (mini block sprite) travels along the pulse path into the target station.
 
 - **Avatars.** Rect body and square eyes. Role is fill color only: no mouths, round faces, or letter initials.
 - **Chrome.** Header Stage | Insights | History picks which drawer sheet owns the lower panel. The workshop stage stays visible.

@@ -362,7 +362,9 @@
       );
     }
 
-    function tipSpark(role) {
+    /* opts.cost false: the action reported no tokens, so no "$" and no spark sound. */
+    function tipSpark(role, opts) {
+      var cost = !opts || opts.cost !== false;
       if (!sparksLayer) return;
       var home = CHAR_HOME[role] || CHAR_HOME.opus;
       /* Position lives on the outer group: tip-pop sets CSS transform on the inner one. */
@@ -391,9 +393,9 @@
       t.setAttribute("font-size", "9");
       t.setAttribute("font-family", "ui-monospace, monospace");
       t.textContent = "$";
-      g.appendChild(t);
+      if (cost) g.appendChild(t);
       sparksLayer.appendChild(pos);
-      sound.play("spark");
+      if (cost) sound.play("spark");
       setTimeout(
         function () {
           if (pos.parentNode) pos.parentNode.removeChild(pos);
@@ -428,14 +430,21 @@
         "data-tip-detail",
         (ROLE_LABEL[role] || role) +
           " · " +
-          (kind === "edit" ? "edit crate" : kind === "run" ? "run crate" : "read crate") +
+          (activity.action
+            ? "action crate"
+            : kind === "edit"
+              ? "edit crate"
+              : kind === "run"
+                ? "run crate"
+                : "read crate") +
           (activity.detail ? " · " + activity.detail : "") +
           " → merge"
       );
       cratesLayer.appendChild(el);
 
-      if (kind === "edit") sound.play("edit");
-      else sound.play("tick");
+      /* An action crate (no file or command behind it) flies silently. */
+      var silent = !!activity.action;
+      if (!silent) sound.play(kind === "edit" ? "edit" : "tick");
 
       if (!reduce && !narrow) {
         var start = performance.now();
@@ -450,7 +459,7 @@
           if (p < 1) {
             requestAnimationFrame(frame);
           } else {
-            sound.play("pop");
+            if (!silent) sound.play("pop");
             pulsePortal();
             setTimeout(function () {
               if (el.parentNode) el.parentNode.removeChild(el);
@@ -463,7 +472,7 @@
         el.setAttribute("y", String(to.y - 8));
         el.style.opacity = "0.7";
         pulsePortal();
-        sound.play("pop");
+        if (!silent) sound.play("pop");
         setTimeout(function () {
           if (el.parentNode) el.parentNode.removeChild(el);
         }, 400);
@@ -1259,8 +1268,11 @@
     ) {
       insightsPanel.addLiveRow(ev);
     }
+    /* A replayed row keeps the bill's own dot; a live row's dot comes from showAction. */
+    var usageOptsRow = { skipDaily: usageOpts.skipDaily, skipSpark: !isReplay };
+    var hasCost = false;
     if (ev.usage) {
-      addUsage(
+      hasCost = addUsage(
         {
           model: ev.usage.model,
           role: ev.usage.role || role,
@@ -1271,18 +1283,18 @@
           promptTokens: ev.usage.promptTokens,
           lane: ev.usage.lane
         },
-        usageOpts
+        usageOptsRow
       );
     } else if (ev.tokensDelta) {
       /* Backward compat: attribute legacy deltas to Haiku reads */
-      addUsage(
+      hasCost = addUsage(
         {
           model: "haiku",
           role: role === "researcher" ? "researcher" : "explorer",
           in: Number(ev.tokensDelta) || 0,
           out: 0
         },
-        usageOpts
+        usageOptsRow
       );
     }
     if (ev.activity) {
@@ -1297,6 +1309,12 @@
       );
     }
     if (ev.route && !skipMotion) animateRoute(ev.route, ev.routeTo || cardRole);
+    /* Every agent action shows on the agent that did it: a dot over its head and a crate to the
+       merge portal. The bridge's own status lines are not actions, nor is a row marked
+       actor "none"; actor "parent" means the Lead acted although role names the child. */
+    if (!isReplay && !skipMotion && ev.source !== "bridge" && ev.actor !== "none") {
+      showAction(ev.actor === "parent" ? "opus" : cardRole, msg, hasCost, !!ev.activity);
+    }
 
     var logRole = role === "parent" ? "parent" : role;
     activity.appendLog(
@@ -1331,6 +1349,13 @@
       var shipRoles = active && active.length ? active.slice() : [cardRole];
       triggerShipCelebration(shipRoles, ROLE_LABEL[cardRole] || cardRole);
     }
+  }
+
+  /** hasActivity: activity.append already sent that row's own crate. */
+  function showAction(cardRole, msg, hasCost, hasActivity) {
+    if (quietLiveRows) return;
+    stageDirector.tipSpark(cardRole, { cost: hasCost });
+    if (!hasActivity) stageDirector.spawnCrate({ role: cardRole, detail: msg, action: true });
   }
 
   function resetReplaySession() {
