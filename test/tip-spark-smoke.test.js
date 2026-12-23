@@ -142,12 +142,197 @@ async function runCase(browser, mode) {
   return errors;
 }
 
+/** Runs in the page: what each kind of row puts on the stage, read right after the row. */
+function probeActions() {
+  const api = window.__cursorAgentsDashTest;
+  const sparks = document.getElementById("sparksLayer");
+  const crates = document.getElementById("cratesLayer");
+  const sonnet = { model: "sonnet", role: "parent", in: 100, out: 10 };
+  const handoff = {
+    role: "worker",
+    kind: "delegates",
+    message: "delegates · worker · task text",
+    active: ["worker"],
+    route: "delegates",
+    routeTo: "worker"
+  };
+  const thinking = { role: "worker", kind: "status", message: "thinking", active: ["worker"] };
+  const rows = {
+    leadUsage: {
+      role: "parent",
+      kind: "message",
+      message: "reply",
+      active: ["opus"],
+      usage: sonnet
+    },
+    workerNoUsage: thinking,
+    leadTool: {
+      role: "parent",
+      kind: "status",
+      message: "read · a.js",
+      active: ["opus"],
+      activity: { kind: "read", path: "a.js", detail: "" }
+    },
+    bridgeLine: { role: "parent", message: "bridge online", active: [], source: "bridge" },
+    catchUp: Object.assign({}, thinking, { active: [], replay: true }),
+    prompt: {
+      role: "parent",
+      kind: "message",
+      message: "task / turn · task text",
+      active: ["opus"],
+      usage: sonnet,
+      actor: "none"
+    },
+    spawned: Object.assign({}, handoff, {
+      message: "spawned · task text",
+      usage: Object.assign({}, sonnet, { role: "worker" }),
+      actor: "none"
+    }),
+    cursorHandoff: Object.assign({}, handoff, { usage: sonnet, actor: "parent" }),
+    cursorHandoffNoUsage: Object.assign({}, handoff, { usage: null, actor: "parent" }),
+    claudeHandoff: Object.assign({}, handoff, { role: "parent", type: "spawn" }),
+    finished: {
+      role: "worker",
+      kind: "status",
+      type: "done",
+      message: "Worker finished · completed",
+      active: ["worker"]
+    },
+    replayUsage: Object.assign({}, thinking, {
+      usage: Object.assign({}, sonnet, { role: "worker" })
+    }),
+    replayNoUsage: thinking,
+    unknownActor: Object.assign({}, thinking, { actor: "other" })
+  };
+  const out = {};
+  Object.keys(rows).forEach(function (name) {
+    sparks.innerHTML = "";
+    crates.innerHTML = "";
+    document.querySelectorAll(".route-token").forEach((el) => el.remove());
+    const before = api.demoUsageTokenTotal();
+    api.applyLiveEvent(Object.assign({ source: "session", ts: "12:00:00" }, rows[name]), {
+      replay: name.indexOf("replay") === 0
+    });
+    out[name] = {
+      dots: Array.from(sparks.children).map(function (g) {
+        return g.getAttribute("transform") + (g.querySelector("text") ? " $" : "");
+      }),
+      crates: crates.querySelectorAll(".crate").length,
+      tokens: api.demoUsageTokenTotal() - before,
+      routes: document.querySelectorAll(".route-token").length
+    };
+  });
+  return out;
+}
+
+async function openPage(browser, init) {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const page = await context.newPage();
+  if (init) await page.addInitScript(init);
+  await page.goto(FILE_URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+  await page.waitForFunction(() => !!window.__cursorAgentsDashTest, null, { timeout: 15000 });
+  return { context, page };
+}
+
+function diff(got, want) {
+  return Object.keys(want)
+    .filter((k) => JSON.stringify(got[k]) !== JSON.stringify(want[k]))
+    .map((k) => k + ": got " + JSON.stringify(got[k]) + ", want " + JSON.stringify(want[k]));
+}
+
+async function runActions(browser) {
+  const { context, page } = await openPage(browser);
+  try {
+    const got = await page.evaluate(probeActions);
+    const lead = "translate(180 122)";
+    const worker = "translate(500 252)";
+    const row = (dots, crates, tokens, routes) => ({ dots, crates, tokens, routes: routes || 0 });
+    return diff(got, {
+      leadUsage: row([lead + " $"], 1, 110),
+      workerNoUsage: row([worker], 1, 0),
+      leadTool: row([lead], 1, 0),
+      bridgeLine: row([], 0, 0),
+      catchUp: row([], 0, 0),
+      prompt: row([], 0, 110),
+      spawned: row([], 0, 110, 1),
+      cursorHandoff: row([lead + " $"], 1, 110, 1),
+      cursorHandoffNoUsage: row([lead], 1, 0, 1),
+      claudeHandoff: row([lead], 1, 0, 1),
+      finished: row([worker], 1, 0),
+      replayUsage: row([worker + " $"], 0, 110),
+      replayNoUsage: row([], 0, 0),
+      unknownActor: row([worker], 1, 0)
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/** Runs before the page's scripts: records every sound cue the page asks for. */
+function recordCues() {
+  window.__cues = [];
+  let sound;
+  Object.defineProperty(window, "WorkshopSound", {
+    configurable: true,
+    get: () => sound,
+    set: (v) => {
+      sound = v;
+      const real = v.play;
+      v.play = function (name) {
+        window.__cues.push(String(name));
+        return real.apply(this, arguments);
+      };
+    }
+  });
+}
+
+/* Its own page: crates cleared by an earlier probe keep animating and would still "pop". */
+async function runSounds(browser) {
+  const { context, page } = await openPage(browser, recordCues);
+  try {
+    const got = {};
+    const cases = {
+      quietRow: null,
+      usageRow: { model: "sonnet", role: "worker", in: 100, out: 10 }
+    };
+    for (const name of Object.keys(cases)) {
+      const crates = await page.evaluate(
+        ([message, usage]) => {
+          window.__cues.length = 0;
+          window.__cursorAgentsDashTest.applyLiveEvent({
+            source: "session",
+            ts: "12:00:00",
+            role: "worker",
+            message,
+            active: ["worker"],
+            usage
+          });
+          return document.querySelectorAll("#cratesLayer .crate").length;
+        },
+        [name, cases[name]]
+      );
+      await page.waitForFunction(() => !document.querySelector("#cratesLayer .crate"), null, {
+        timeout: 20000
+      });
+      got[name] = { crates, cues: await page.evaluate(() => window.__cues.slice()) };
+    }
+    return diff(got, {
+      quietRow: { crates: 1, cues: [] },
+      usageRow: { crates: 1, cues: ["spark"] }
+    });
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true });
   const all = [];
   try {
     all.push(...(await runCase(browser, "motion")));
     all.push(...(await runCase(browser, "reduced")));
+    all.push(...(await runActions(browser)));
+    all.push(...(await runSounds(browser)));
   } finally {
     await browser.close();
     fs.rmSync(SCRATCH, { recursive: true, force: true });
@@ -156,7 +341,7 @@ async function main() {
     console.error("Tip spark smoke failed:\n- " + all.join("\n- "));
     process.exit(1);
   }
-  console.log("Tip spark smoke OK · motion and reduced-motion sparks sit at home");
+  console.log("Tip spark smoke OK · sparks sit at home; live actions show on their agent");
 }
 
 main().catch((err) => {

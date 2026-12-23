@@ -1651,6 +1651,37 @@ test("#49: isClearCommand is true only for the parent's bare /clear command line
   assert.equal(P.isClearCommand({ type: "user" }), false);
 });
 
+test("actor is none on the prompt and spawn rows and absent on every other row", () => {
+  const state = P.createState();
+  const rows = [];
+  const feed = (text, opts) => rows.push(...P.parseLine(P.parseJsonLine(text), state, opts));
+  const main = { source: "s1.jsonl" };
+  feed(L.userTurn("task text"), main);
+  feed(L.assistant([L.agentCall("toolu_1", "worker", "sonnet")]), main);
+  feed(
+    L.line({
+      type: "user",
+      sessionId: L.SESSION,
+      isSidechain: true,
+      agentId: "agent1",
+      parentUuid: null,
+      timestamp: "2026-01-02T03:04:05.000Z",
+      message: { role: "user", content: "task text" }
+    }),
+    { source: "subagent:1", meta: { agentType: "worker", toolUseId: "toolu_1", model: "sonnet" } }
+  );
+  feed(L.notification("toolu_1", "agent1", "completed"), main);
+  assert.deepEqual(
+    rows.map((r) => [r.message.split(" · ")[0], r.role, "actor" in r ? r.actor : "-"]),
+    [
+      ["task / turn", "parent", "none"],
+      ["delegates", "parent", "-"],
+      ["spawned", "worker", "none"],
+      ["Worker finished", "worker", "-"]
+    ]
+  );
+});
+
 test("#67: an isMeta line with text before an exact caveat element is still a turn row", () => {
   const caveat = JSON.parse(L.localCommandCaveat()).message.content;
   const line = JSON.stringify({ ...JSON.parse(L.userTurn("task text " + caveat)), isMeta: true });
