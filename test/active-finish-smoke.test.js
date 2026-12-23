@@ -14,7 +14,7 @@
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
-const { mkTmp, rmTmp } = require("./helpers/tmp");
+const { mkTmp, rmTmp, rmTmpAll, runCleanup } = require("./helpers/tmp");
 
 const HTML = path.resolve(__dirname, "..", "model-routing-dashboard.html");
 const FILE_URL = pathToFileURL(HTML).href;
@@ -28,6 +28,9 @@ function row(slot, type, message, replay) {
   if (replay) ev.replay = true;
   return ev;
 }
+
+// close and cleanup errors; any of them fails the run at the end of main()
+const closeErrors = [];
 
 /** Opens a fresh Demo page and applies each row in order, returning the state after each. */
 async function runRows(context, rows) {
@@ -60,7 +63,7 @@ async function runRows(context, rows) {
     if (errors.length) throw new Error("page errors: " + errors.join(" | "));
     return { steps, label };
   } finally {
-    await page.close();
+    closeErrors.push(...(await runCleanup([() => page.close()])));
   }
 }
 
@@ -70,9 +73,10 @@ function expectSame(name, got, want) {
   if (g !== w) throw new Error(name + ": want " + w + " got " + g);
 }
 
+const profile = mkTmp("active-finish-profile-");
+const tmp = mkTmp("active-finish-tmp-");
+
 async function main() {
-  const profile = mkTmp("active-finish-profile-");
-  const tmp = mkTmp("active-finish-tmp-");
   const context = await chromium.launchPersistentContext(profile, {
     headless: true,
     env: { ...process.env, TEMP: tmp, TMP: tmp }
@@ -197,18 +201,19 @@ async function main() {
       }
     });
   } finally {
-    await context.close();
-    rmTmp(profile);
-    rmTmp(tmp);
+    // the test's own failures print first: no body or cleanup error may hide them
+    if (failures.length) console.error("active-finish smoke failed:\n- " + failures.join("\n- "));
+    closeErrors.push(
+      ...(await runCleanup([() => context.close(), () => rmTmp(profile), () => rmTmp(tmp)]))
+    );
   }
-  if (failures.length) {
-    console.error("active-finish smoke failed:\n- " + failures.join("\n- "));
-    process.exit(1);
-  }
+  if (failures.length || closeErrors.length) process.exit(1);
   console.log("Active-finish smoke OK · finish rows clear their card; turn rows keep it lit");
 }
 
 main().catch((err) => {
   console.error(err);
+  const rmError = rmTmpAll([profile, tmp]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

@@ -12,6 +12,7 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const { startBridgeForSmoke, stopBridgeForSmoke } = require("./bridge-smoke-harness.js");
+const { runCleanup } = require("./helpers/tmp");
 
 const KEY_BODY = ["aB3", "xY9", "kL2", "mN8", "pQ4", "rS7", "tU1", "vW6"].join("");
 const FAKE_KEY = ["s", "k-"].join("") + KEY_BODY;
@@ -94,7 +95,7 @@ async function testShellCommandNeverLeaksKey() {
       }
     }
   } finally {
-    await stopBridgeForSmoke();
+    errors.push(...(await runCleanup([stopBridgeForSmoke])).map((e) => "cleanup: " + e));
   }
   return errors;
 }

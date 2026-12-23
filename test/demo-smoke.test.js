@@ -10,6 +10,7 @@ process.env.BRIDGE_TEST = "1";
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
+const { runCleanup } = require("./helpers/tmp");
 const {
   startBridgeForSmoke,
   stopBridgeForSmoke,
@@ -599,9 +600,11 @@ async function smokeLiveHttp(browser) {
       await page.unroute("**/api/select*").catch(() => {});
     }
   } finally {
-    finalizeErrors();
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([finalizeErrors, () => page.close(), stopBridgeForSmoke])).map(
+        (e) => "cleanup: " + e
+      )
+    );
   }
 
   if (failedRequests.length) {
@@ -613,17 +616,17 @@ async function smokeLiveHttp(browser) {
 async function main() {
   const browser = await chromium.launch({ headless: true });
   const all = [];
+  const closeErrors = [];
   try {
     all.push(...(await smokeDemoFile(browser)).map((e) => "[demo file] " + e));
     all.push(...(await smokeLiveHttp(browser)).map((e) => "[live http] " + e));
   } finally {
-    await browser.close();
+    // the collected failures print first: no body or cleanup error may hide them
+    if (all.length) console.error("Smoke failed:\n- " + all.join("\n- "));
+    closeErrors.push(...(await runCleanup([() => browser.close()])));
   }
 
-  if (all.length) {
-    console.error("Smoke failed:\n- " + all.join("\n- "));
-    process.exit(1);
-  }
+  if (all.length || closeErrors.length) process.exit(1);
   console.log(
     "Smoke OK · Demo Play; Live Connected; project picker POSTs /api/select with X-Cursor-Bridge"
   );

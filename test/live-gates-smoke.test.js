@@ -463,17 +463,17 @@ async function main() {
     }
     const rmError = rmTmpAll([SCRATCH]);
     if (rmError) closeErrors.push(rmError);
+    /* the test's own failures print first: no body or cleanup error may hide them */
+    if (errors.length) console.error("live-gates-smoke FAILED:\n - " + errors.join("\n - "));
+    for (const e of closeErrors) console.error("cleanup:", e);
   }
-  if (closeErrors.length) throw closeErrors[0];
-  if (errors.length) {
-    console.error("live-gates-smoke FAILED:\n - " + errors.join("\n - "));
-    process.exit(1);
-  }
+  if (errors.length || closeErrors.length) process.exit(1);
   console.log("live-gates-smoke OK");
 }
 
 main().catch((err) => {
-  rmTmpAll([SCRATCH]); // setup failed before the run's own cleanup
   console.error(err);
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

@@ -10,6 +10,7 @@ const fs = require("fs");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
+const { runCleanup } = require("./helpers/tmp");
 const { pushEvent } = require("../live-bridge.js");
 const {
   startBridgeForSmoke,
@@ -72,6 +73,7 @@ async function smokeDisallowedApiErrorFails(browser) {
   const { port } = await startBridgeForSmoke();
   const page = await newCursorPage(browser);
   const { errors, finalizeErrors } = attachErrorCollectors(page);
+  const closeErrors = [];
   try {
     await page.goto(`http://127.0.0.1:${port}/`, {
       waitUntil: "domcontentloaded",
@@ -81,13 +83,14 @@ async function smokeDisallowedApiErrorFails(browser) {
     await page.waitForTimeout(400);
     finalizeErrors();
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    closeErrors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   if (!errors.some((e) => /api error:|\/api\/smoke-must-not-exist/i.test(e))) {
-    return ["unexpected /api/* errors should fail the smoke collector"];
+    return ["unexpected /api/* errors should fail the smoke collector", ...closeErrors];
   }
-  return [];
+  return closeErrors;
 }
 
 async function smokeLiveReconnectDedupe(browser) {
@@ -195,8 +198,9 @@ async function smokeLiveReconnectDedupe(browser) {
       );
     }
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -247,8 +251,9 @@ async function smokeLiveDailyEventDedupe(browser) {
     }
     if (!dup.seen) errors.push("dedupe did not mark event seen");
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -404,8 +409,9 @@ async function smokeBridgeReplayRowsSkipDaily(browser) {
       errors.push("a today catch-up spawn must raise Runs once: +" + c.spawnOnce);
     if (c.spawnResent !== 0) errors.push("a re-sent catch-up spawn raised Runs: +" + c.spawnResent);
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -488,8 +494,9 @@ async function smokeBridgeReplayRowsSkipShipAndTiming(browser) {
     if (!r.live.shipToast) errors.push("control: a live done row must run the ship celebration");
     if (r.live.fastest == null) errors.push("control: a live row must time: " + r.live.fastest);
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -657,8 +664,9 @@ async function smokeLiveReplaySkipsFastestTiming(browser) {
       );
     }
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -710,7 +718,7 @@ async function smokeDemoUsageGrandTotal(browser) {
       );
     }
   } finally {
-    await page.close();
+    errors.push(...(await runCleanup([() => page.close()])).map((e) => "cleanup: " + e));
   }
   return errors;
 }
@@ -1161,8 +1169,9 @@ async function smokeSnoozeSoundSuppression(browser) {
       errors.push("alert snooze toggle labels wrong: " + JSON.stringify(labels));
     }
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -1231,8 +1240,9 @@ async function smokeClaudeErrorSound(browser) {
     }
     if (!r.errLine) errors.push("a failed row did not paint an err status line");
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -1283,8 +1293,9 @@ async function smokeSnoozeResyncOnLoad(browser) {
       errors.push("bridge snooze must be re-synced from renderer state after load");
     }
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -1320,8 +1331,9 @@ async function smokeLaneReachesBill(browser) {
         "the Bill has no worker 1 lane row after a laned usage row: " + JSON.stringify(r)
       );
   } finally {
-    await page.close();
-    await stopBridgeForSmoke();
+    errors.push(
+      ...(await runCleanup([() => page.close(), stopBridgeForSmoke])).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -1329,6 +1341,7 @@ async function smokeLaneReachesBill(browser) {
 async function main() {
   const browser = await chromium.launch({ headless: true });
   const all = [];
+  const closeErrors = [];
   try {
     all.push(...(await smokeCardsDemo(browser)).map((e) => "[demo file] " + e));
     all.push(...(await smokeBrokenCardsAssetFails(browser)).map((e) => "[cards 404] " + e));
@@ -1352,13 +1365,12 @@ async function main() {
     all.push(...(await smokeClaudeErrorSound(browser)).map((e) => "[claude error sound] " + e));
     all.push(...(await smokeLaneReachesBill(browser)).map((e) => "[bill lane] " + e));
   } finally {
-    await browser.close();
+    // the collected failures print first: no body or cleanup error may hide them
+    if (all.length) console.error("Cards smoke failed:\n- " + all.join("\n- "));
+    closeErrors.push(...(await runCleanup([() => browser.close()])));
   }
 
-  if (all.length) {
-    console.error("Cards smoke failed:\n- " + all.join("\n- "));
-    process.exit(1);
-  }
+  if (all.length || closeErrors.length) process.exit(1);
   console.log(
     "Cards smoke OK · privacy, daily stats, Live dedupe, fastest replay, demo usage total, snooze sound, Insights guard"
   );

@@ -3,7 +3,7 @@
  * source choice and again with a stored Claude Code choice, must show Cursor without any
  * POST /api/source and leave `ca.source.v1` as it was; a click on Claude Code then switches the
  * bridge and stores the choice. The browser profiles, the planted Claude Code home and the
- * event log live under .scratch/ (never system temp).
+ * event log live under .scratch/test-tmp/ (never system temp).
  */
 "use strict";
 
@@ -14,15 +14,15 @@ const path = require("path");
 const { chromium } = require("playwright");
 const { startBridge, stopBridge } = require("../live-bridge.js");
 const { getFreePort } = require("./bridge-smoke-harness.js");
+const { mkTmp, rmTmpAll } = require("./helpers/tmp");
 
-const SCRATCH = path.join(__dirname, "..", ".scratch", "explicit-cursor-smoke");
+const SCRATCH = mkTmp("explicit-cursor-smoke-");
 const HOME = path.join(SCRATCH, "home");
 const CURSOR_DIR = path.join(SCRATCH, "cursor-transcripts");
 const LOG_DIR = path.join(SCRATCH, "app-data");
 const KEY = "ca.source.v1";
 
 function plant() {
-  fs.rmSync(SCRATCH, { recursive: true, force: true });
   const file = path.join(HOME, ".claude", "projects", "enc-new", "s.jsonl");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(
@@ -33,7 +33,7 @@ function plant() {
   fs.mkdirSync(LOG_DIR, { recursive: true });
 }
 
-async function runCase(port, name, seed, errors) {
+async function runCase(port, name, seed, errors, closeErrors) {
   const profile = path.join(SCRATCH, "profile-" + name);
   const tmp = path.join(SCRATCH, "tmp-" + name);
   fs.mkdirSync(profile, { recursive: true });
@@ -112,12 +112,17 @@ async function runCase(port, name, seed, errors) {
       errors.push(name + ": Insights did not hear the switch to Claude Code");
     await page.screenshot({ path: path.join(SCRATCH, name + ".png") });
   } finally {
-    await ctx.close();
+    try {
+      await ctx.close();
+    } catch (e) {
+      closeErrors.push(e);
+    }
   }
 }
 
 async function main() {
   const errors = [];
+  const closeErrors = [];
   plant();
   delete process.env.CURSOR_TRANSCRIPTS;
   try {
@@ -137,22 +142,30 @@ async function main() {
         claudeCode: { platform: "linux", homedir: HOME }
       });
       try {
-        await runCase(port, name, seed, errors);
+        await runCase(port, name, seed, errors, closeErrors);
       } finally {
-        await stopBridge();
+        try {
+          await stopBridge();
+        } catch (e) {
+          closeErrors.push(e);
+        }
       }
+      if (closeErrors.length) break;
     }
   } finally {
-    fs.rmSync(SCRATCH, { recursive: true, force: true });
+    const rmError = rmTmpAll([SCRATCH]);
+    if (rmError) closeErrors.push(rmError);
+    /* the test's own failures print first: no body or cleanup error may hide them */
+    if (errors.length) console.error("explicit-cursor-smoke FAILED:\n - " + errors.join("\n - "));
+    for (const e of closeErrors) console.error("cleanup:", e);
   }
-  if (errors.length) {
-    console.error("explicit-cursor-smoke FAILED:\n - " + errors.join("\n - "));
-    process.exit(1);
-  }
+  if (errors.length || closeErrors.length) process.exit(1);
   console.log("explicit-cursor-smoke OK · explicit Cursor folder wins, click still switches");
 }
 
 main().catch((err) => {
   console.error(err);
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

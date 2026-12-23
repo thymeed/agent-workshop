@@ -13,15 +13,18 @@ const http = require("http");
 const fs = require("fs");
 const net = require("net");
 const path = require("path");
+const { mkTmp, rmTmp, rmTmpAll, runCleanup } = require("./helpers/tmp");
 const { buildForbidden } = require("./helpers/privacy-patterns");
 const L = require("./helpers/claude-lines");
 
 const PLANTED = "zqplanted";
-const SCRATCH = path.join(__dirname, "..", ".scratch", "u4-cc-bridge");
+const SCRATCH = mkTmp("cc-bridge-");
 const HOME = path.join(SCRATCH, "home");
 const CURSOR_ROOT = path.join(SCRATCH, "cursor-projects");
 const LOG_DIR = path.join(SCRATCH, "app-data");
 const SALT_DIR = path.join(SCRATCH, "config");
+// reported as they happen; any of them fails the run at the end of main()
+const cleanupErrors = [];
 const HEADERS = {
   "Content-Type": "application/json",
   "Sec-Fetch-Site": "same-origin",
@@ -140,7 +143,6 @@ function countingFs(blocked) {
 }
 
 function buildTrees() {
-  fs.rmSync(SCRATCH, { recursive: true, force: true });
   const base = Math.floor(Date.now() / 1000) - 1000;
   const proj = path.join(HOME, ".claude", "projects");
   writeJsonl(path.join(proj, "enc-a", "a.jsonl"), "/home/" + PLANTED + "/proj-demo", base + 30);
@@ -173,7 +175,7 @@ async function withBridge(opts, fn) {
   try {
     return await fn(port);
   } finally {
-    await stopBridge();
+    cleanupErrors.push(...(await runCleanup([stopBridge])));
   }
 }
 
@@ -861,7 +863,7 @@ async function testCursorIsolation() {
       assert.deepStrictEqual(back.alerts, cursorList);
     });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors.push(...(await runCleanup([() => rmTmp(dir)])));
   }
 }
 
@@ -923,7 +925,7 @@ async function testStallGate() {
       stream.close();
     });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors.push(...(await runCleanup([() => rmTmp(dir)])));
   }
 }
 
@@ -1048,8 +1050,7 @@ async function testStopDuringDiscovery() {
       await stopDuringRoute(route, rec);
     }
   } finally {
-    rec.stop();
-    await stopBridge();
+    cleanupErrors.push(...(await runCleanup([() => rec.stop(), stopBridge])));
   }
 }
 
@@ -1145,7 +1146,7 @@ async function testStatusHidesDriftSample() {
       assert.ok(!JSON.stringify(cc.json).includes(SAMPLE));
     });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors.push(...(await runCleanup([() => rmTmp(dir)])));
   }
 }
 
@@ -1461,7 +1462,7 @@ async function testNoCursorSnapshotInClaudeStart() {
     fs.readdirSync = realReaddir;
     if (savedEnv === undefined) delete process.env.CURSOR_TRANSCRIPTS;
     else process.env.CURSOR_TRANSCRIPTS = savedEnv;
-    fs.rmSync(sub, { recursive: true, force: true });
+    cleanupErrors.push(...(await runCleanup([() => rmTmp(sub)])));
   }
 }
 
@@ -1564,7 +1565,7 @@ async function testAutoSelectRestartInSelectGap() {
     assert.strictEqual((await get(second, "/api/status", true)).json.projectId, null);
   } finally {
     Map.prototype.get = realGet;
-    await stopBridge();
+    cleanupErrors.push(...(await runCleanup([stopBridge])));
     if (savedEnv === undefined) delete process.env.CURSOR_TRANSCRIPTS;
     else process.env.CURSOR_TRANSCRIPTS = savedEnv;
   }
@@ -1609,11 +1610,14 @@ async function main() {
       "claude-code-bridge OK · switch, hello source, select, guards, privacy, salt, timeout, isolation, alerts, restart, stop race"
     );
   } finally {
-    fs.rmSync(SCRATCH, { recursive: true, force: true });
+    cleanupErrors.push(...(await runCleanup([() => rmTmp(SCRATCH)])));
   }
+  if (cleanupErrors.length) process.exit(1);
 }
 
 main().catch((err) => {
   console.error(err);
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

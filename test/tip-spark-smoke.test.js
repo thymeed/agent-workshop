@@ -9,21 +9,23 @@
 
 process.env.BRIDGE_TEST = "1";
 
-const fs = require("fs");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
+const { mkTmp, rmTmp, rmTmpAll, runCleanup } = require("./helpers/tmp");
 
 const ROOT = path.resolve(__dirname, "..");
 const HTML = path.join(ROOT, "model-routing-dashboard.html");
 const FILE_URL = pathToFileURL(HTML).href;
 
-/* Browser temp and profile output stay inside the project (.scratch/). */
-const SCRATCH = path.join(ROOT, ".scratch", "tip-spark-smoke");
-fs.mkdirSync(SCRATCH, { recursive: true });
+/* Browser temp and profile output stay inside the project (.scratch/test-tmp/). */
+const SCRATCH = mkTmp("tip-spark-smoke-");
 process.env.TEMP = SCRATCH;
 process.env.TMP = SCRATCH;
 process.env.TMPDIR = SCRATCH;
+
+// close and cleanup errors; any of them fails the run at the end of main()
+const closeErrors = [];
 
 /** Runs in the page: catches the first spark, pauses it near 30%, reports offsets. */
 function probeSpark(mode) {
@@ -137,7 +139,7 @@ async function runCase(browser, mode) {
     await page
       .evaluate(() => window.__sparkProbeCancel && window.__sparkProbeCancel())
       .catch(() => {});
-    await context.close();
+    closeErrors.push(...(await runCleanup([() => context.close()])));
   }
   return errors;
 }
@@ -264,7 +266,7 @@ async function runActions(browser) {
       unknownActor: row([worker], 1, 0)
     });
   } finally {
-    await context.close();
+    closeErrors.push(...(await runCleanup([() => context.close()])));
   }
 }
 
@@ -321,7 +323,7 @@ async function runSounds(browser) {
       usageRow: { crates: 1, cues: ["spark"] }
     });
   } finally {
-    await context.close();
+    closeErrors.push(...(await runCleanup([() => context.close()])));
   }
 }
 
@@ -334,17 +336,17 @@ async function main() {
     all.push(...(await runActions(browser)));
     all.push(...(await runSounds(browser)));
   } finally {
-    await browser.close();
-    fs.rmSync(SCRATCH, { recursive: true, force: true });
+    // the test's own failures print first: no body or cleanup error may hide them
+    if (all.length) console.error("Tip spark smoke failed:\n- " + all.join("\n- "));
+    closeErrors.push(...(await runCleanup([() => browser.close(), () => rmTmp(SCRATCH)])));
   }
-  if (all.length) {
-    console.error("Tip spark smoke failed:\n- " + all.join("\n- "));
-    process.exit(1);
-  }
+  if (all.length || closeErrors.length) process.exit(1);
   console.log("Tip spark smoke OK · sparks sit at home; live actions show on their agent");
 }
 
 main().catch((err) => {
   console.error(err);
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

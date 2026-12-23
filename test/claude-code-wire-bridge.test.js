@@ -15,12 +15,13 @@ const http = require("http");
 const fs = require("fs");
 const net = require("net");
 const path = require("path");
+const { mkTmp, rmTmp, rmTmpAll, runCleanup } = require("./helpers/tmp");
 const { buildForbidden } = require("./helpers/privacy-patterns");
 const L = require("./helpers/claude-lines");
 
 const PLANTED = "zqplanted";
 const PROMPT = "zqprompttoken";
-const SCRATCH = path.join(__dirname, "..", ".scratch", "u6b-wire-bridge");
+const SCRATCH = mkTmp("wire-bridge-");
 const HOME = path.join(SCRATCH, "home");
 const CURSOR_ROOT = path.join(SCRATCH, "cursor-projects");
 const LOG_DIR = path.join(SCRATCH, "app-data");
@@ -146,8 +147,10 @@ function firstSession() {
   return lines.join("\n") + "\n";
 }
 
+// reported as they happen; any of them fails the run at the end of main()
+const cleanupErrors = [];
+
 async function main() {
-  fs.rmSync(SCRATCH, { recursive: true, force: true });
   fs.mkdirSync(PROJECT_DIR, { recursive: true });
   fs.mkdirSync(CURSOR_ROOT, { recursive: true });
   fs.mkdirSync(LOG_DIR, { recursive: true });
@@ -380,12 +383,14 @@ async function main() {
       "claude-code-wire-bridge OK · replay, live alert, new session, history untouched, privacy"
     );
   } finally {
-    await stopBridge();
-    fs.rmSync(SCRATCH, { recursive: true, force: true });
+    cleanupErrors.push(...(await runCleanup([stopBridge, () => rmTmp(SCRATCH)])));
   }
+  if (cleanupErrors.length) process.exit(1);
 }
 
 main().catch((err) => {
   console.error(err);
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

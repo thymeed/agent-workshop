@@ -71,4 +71,21 @@ function rmTmpAll(dirs) {
   return first;
 }
 
-module.exports = { tmpRoot, mkTmp, mkTmpAsync, rmTmp, rmTmpAll };
+/**
+ * Runs every cleanup step (sync or async) in order, even when one throws or rejects. Prints each
+ * error and returns them all. It does not rethrow a step's error, so a finally can use it.
+ */
+async function runCleanup(steps) {
+  const errors = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (err) {
+      console.error("cleanup:", err);
+      errors.push(err);
+    }
+  }
+  return errors;
+}
+
+module.exports = { tmpRoot, mkTmp, mkTmpAsync, rmTmp, rmTmpAll, runCleanup };

@@ -16,12 +16,13 @@ const http = require("http");
 const fs = require("fs");
 const net = require("net");
 const path = require("path");
+const { mkTmp, rmTmp, rmTmpAll, runCleanup } = require("./helpers/tmp");
 const { buildForbidden } = require("./helpers/privacy-patterns");
 const L = require("./helpers/claude-lines");
 
 const PLANTED = "zqplanted";
 const PROMPT = "zqprompttoken";
-const SCRATCH = path.join(__dirname, "..", ".scratch", "history-bridge");
+const SCRATCH = mkTmp("history-bridge-");
 const HOME = path.join(SCRATCH, "home");
 const EMPTY_HOME = path.join(SCRATCH, "empty-home");
 const CURSOR_ROOT = path.join(SCRATCH, "cursor-projects");
@@ -183,8 +184,10 @@ function plantFamily(name, ageMs) {
   fs.utimesSync(file, t, t);
 }
 
+// reported as they happen; any of them fails the run at the end of main()
+const cleanupErrors = [];
+
 async function main() {
-  fs.rmSync(SCRATCH, { recursive: true, force: true });
   fs.mkdirSync(PROJECT_DIR, { recursive: true });
   fs.mkdirSync(path.join(EMPTY_HOME, ".claude", "projects"), { recursive: true });
   fs.mkdirSync(CURSOR_ROOT, { recursive: true });
@@ -220,7 +223,7 @@ async function main() {
       assert.deepStrictEqual(r.json, { ok: false, error: "No project selected" });
     }
   } finally {
-    await stopBridge();
+    cleanupErrors.push(...(await runCleanup([stopBridge])));
   }
 
   // ---- a planted project, selected ----
@@ -348,12 +351,14 @@ async function main() {
       "claude-code-history-bridge OK · list, load, refusals, 409 outside the mode, read-only, privacy"
     );
   } finally {
-    await stopBridge();
-    fs.rmSync(SCRATCH, { recursive: true, force: true });
+    cleanupErrors.push(...(await runCleanup([stopBridge, () => rmTmp(SCRATCH)])));
   }
+  if (cleanupErrors.length) process.exit(1);
 }
 
 main().catch((err) => {
   console.error(err);
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

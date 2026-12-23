@@ -4,7 +4,7 @@
  * bridge without any POST /api/source or /api/select: the chip reads Claude Code, History is
  * available, the picker shows the project the bridge selected (the newest), and that project's
  * rows reach the stage. The browser profile, the planted home and the event log live under
- * .scratch/ (never system temp).
+ * .scratch/test-tmp/ (never system temp).
  */
 "use strict";
 
@@ -16,14 +16,14 @@ const { chromium } = require("playwright");
 const { startBridge, stopBridge } = require("../live-bridge.js");
 const { getFreePort } = require("./bridge-smoke-harness.js");
 const L = require("./helpers/claude-lines");
+const { mkTmp, rmTmpAll } = require("./helpers/tmp");
 
-const SCRATCH = path.join(__dirname, "..", ".scratch", "claude-default-smoke");
+const SCRATCH = mkTmp("claude-default-smoke-");
 const HOME = path.join(SCRATCH, "home");
 const PROFILE = path.join(SCRATCH, "profile");
 const LOG_DIR = path.join(SCRATCH, "app-data");
 
 function plant() {
-  fs.rmSync(SCRATCH, { recursive: true, force: true });
   const proj = path.join(HOME, ".claude", "projects");
   const base = Math.floor(Date.now() / 1000) - 500;
   const head = (cwd) => JSON.stringify({ type: "user", cwd, sessionId: L.SESSION });
@@ -64,6 +64,7 @@ function plant() {
 
 async function main() {
   const errors = [];
+  const closeErrors = [];
   plant();
   delete process.env.CURSOR_TRANSCRIPTS;
   const port = await getFreePort();
@@ -325,18 +326,29 @@ async function main() {
     await planner("not used yet");
     await page.screenshot({ path: path.join(SCRATCH, "claude-default.png") });
   } finally {
-    await ctx.close();
-    await stopBridge();
-    fs.rmSync(SCRATCH, { recursive: true, force: true });
+    try {
+      await ctx.close();
+    } catch (e) {
+      closeErrors.push(e);
+    }
+    try {
+      await stopBridge();
+    } catch (e) {
+      closeErrors.push(e);
+    }
+    const rmError = rmTmpAll([SCRATCH]);
+    if (rmError) closeErrors.push(rmError);
+    /* the test's own failures print first: no body or cleanup error may hide them */
+    if (errors.length) console.error("claude-default-smoke FAILED:\n - " + errors.join("\n - "));
+    for (const e of closeErrors) console.error("cleanup:", e);
   }
-  if (errors.length) {
-    console.error("claude-default-smoke FAILED:\n - " + errors.join("\n - "));
-    process.exit(1);
-  }
+  if (errors.length || closeErrors.length) process.exit(1);
   console.log("claude-default-smoke OK · default source, newest project selected, no posts");
 }
 
 main().catch((err) => {
   console.error(err);
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

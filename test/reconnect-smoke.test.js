@@ -8,6 +8,7 @@
 process.env.BRIDGE_TEST = "1";
 
 const { chromium } = require("playwright");
+const { runCleanup } = require("./helpers/tmp");
 const {
   startBridgeForSmoke,
   stopBridgeForSmoke,
@@ -29,6 +30,7 @@ async function main() {
   const errors = [];
   const browser = await chromium.launch();
 
+  const closeErrors = [];
   try {
     const { port } = await startBridgeForSmoke();
     const page = await newCursorPage(browser);
@@ -109,14 +111,12 @@ async function main() {
 
     await page.close();
   } finally {
-    await browser.close();
-    await stopBridgeForSmoke();
+    // the collected failures print first: no body or cleanup error may hide them
+    if (errors.length) console.error("Reconnect smoke failed:\n- " + errors.join("\n- "));
+    closeErrors.push(...(await runCleanup([() => browser.close(), stopBridgeForSmoke])));
   }
 
-  if (errors.length) {
-    console.error("Reconnect smoke failed:\n- " + errors.join("\n- "));
-    process.exit(1);
-  }
+  if (errors.length || closeErrors.length) process.exit(1);
   console.log("Reconnect smoke OK · SSE drop detected, bounded retry scheduled, cap respected");
 }
 
