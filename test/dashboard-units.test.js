@@ -9,6 +9,7 @@ const assert = require("assert");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
+const { runCleanup } = require("./helpers/tmp");
 
 const HTML = path.resolve(__dirname, "..", "model-routing-dashboard.html");
 const FILE_URL = pathToFileURL(HTML).href;
@@ -26,6 +27,7 @@ async function main() {
   const browser = await chromium.launch();
   const page = await browser.newPage();
 
+  let closeErrors = [];
   try {
     await page.goto(FILE_URL, { waitUntil: "domcontentloaded", timeout: 20000 });
     await page.waitForFunction(
@@ -862,8 +864,9 @@ async function main() {
 
     console.log("dashboard units OK · formatters, avatar invariants, role mapping");
   } finally {
-    await browser.close();
+    closeErrors = await runCleanup([() => browser.close()]);
   }
+  if (closeErrors.length) process.exit(1);
 }
 
 main().catch((err) => {

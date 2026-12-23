@@ -161,13 +161,15 @@ async function main() {
     }
     const rmError = rmTmpAll([SCRATCH]);
     if (rmError) closeErrors.push(rmError);
+    for (const e of closeErrors) console.error("cleanup:", e);
   }
-  if (closeErrors.length) throw closeErrors[0];
+  if (closeErrors.length) process.exit(1);
   console.log("live-subs-clear-smoke OK");
 }
 
 main().catch((err) => {
-  rmTmpAll([SCRATCH]); // setup failed before the run's own cleanup
   console.error("live-subs-clear-smoke FAILED: " + (err && err.message ? err.message : err));
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

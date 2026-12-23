@@ -23,9 +23,10 @@ const http = require("http");
 const fs = require("fs");
 const net = require("net");
 const path = require("path");
+const { mkTmp, rmTmp, rmTmpAll, runCleanup } = require("./helpers/tmp");
 const L = require("./helpers/claude-lines");
 
-const SCRATCH = path.join(__dirname, "..", ".scratch", "u6b-wire-edge");
+const SCRATCH = mkTmp("wire-edge-");
 const HOME = path.join(SCRATCH, "home");
 const PROJECTS = path.join(HOME, ".claude", "projects");
 const HEADERS = {
@@ -143,8 +144,10 @@ async function selectProject(port, label) {
   return proj;
 }
 
+// reported as they happen; any of them fails the run at the end of main()
+const cleanupErrors = [];
+
 async function main() {
-  fs.rmSync(SCRATCH, { recursive: true, force: true });
   fs.mkdirSync(PROJECTS, { recursive: true });
   const cursorRoot = path.join(SCRATCH, "cursor-projects");
   const logDir = path.join(SCRATCH, "app-data");
@@ -503,12 +506,14 @@ async function main() {
       "claude-code-wire-edge OK · late session replays silently, hold and meta wait kept"
     );
   } finally {
-    await stopBridge();
-    fs.rmSync(SCRATCH, { recursive: true, force: true });
+    cleanupErrors.push(...(await runCleanup([stopBridge, () => rmTmp(SCRATCH)])));
   }
+  if (cleanupErrors.length) process.exit(1);
 }
 
 main().catch((err) => {
   console.error(err);
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });

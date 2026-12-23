@@ -11,7 +11,7 @@ const { spawnSync } = require("child_process");
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
-const { tmpRoot, mkTmp, mkTmpAsync, rmTmp, rmTmpAll } = require("../helpers/tmp");
+const { tmpRoot, mkTmp, mkTmpAsync, rmTmp, rmTmpAll, runCleanup } = require("../helpers/tmp");
 
 const REPO = path.join(__dirname, "..", "..");
 const PRELOAD = path.join(__dirname, "..", "helpers", "record-mkdtemp.js");
@@ -201,5 +201,39 @@ for (const rel of ["test/event-log.test.js", "test/unit/transcript-tail.test.js"
     } finally {
       fs.rmSync(logFile, { force: true });
     }
+  });
+}
+
+// [label, step kinds, expected error messages]
+const CLEANUP_CASES = [
+  ["no steps", [], []],
+  ["all pass", ["ok", "ok"], []],
+  ["a sync throw first still runs later steps", ["throw:a", "ok"], ["a"]],
+  ["an async rejection", ["reject:a", "ok"], ["a"]],
+  ["two errors keep their order", ["reject:a", "ok", "throw:b"], ["a", "b"]]
+];
+
+for (const [label, kinds, expected] of CLEANUP_CASES) {
+  test("runCleanup: " + label, async (t) => {
+    const printed = t.mock.method(console, "error", () => {});
+    const ran = [];
+    const steps = kinds.map((kind, i) => {
+      const [how, message] = kind.split(":");
+      if (how === "reject") return async () => (ran.push(i), Promise.reject(new Error(message)));
+      return () => {
+        ran.push(i);
+        if (how === "throw") throw new Error(message);
+      };
+    });
+    const errors = await runCleanup(steps);
+    assert.deepEqual(ran, [...kinds.keys()]);
+    assert.deepEqual(
+      errors.map((e) => e.message),
+      expected
+    );
+    assert.deepEqual(
+      printed.mock.calls.map((c) => [c.arguments[0], c.arguments[1].message]),
+      expected.map((m) => ["cleanup:", m])
+    );
   });
 }

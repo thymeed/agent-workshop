@@ -9,6 +9,7 @@ const http = require("http");
 const fs = require("fs");
 const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
+const { runCleanup } = require("./helpers/tmp");
 
 const ROOT = path.resolve(__dirname, "..");
 const HARNESS = path.resolve(__dirname, "insights-harness.html");
@@ -595,8 +596,14 @@ async function smokeHttp(browser) {
     if (!fixtureOk) errors.push("http: history-demo.json not loadable");
     void fixtureStatus;
   } finally {
-    await page.close();
-    await new Promise((resolve) => server.close(resolve));
+    errors.push(
+      ...(
+        await runCleanup([
+          () => page.close(),
+          () => new Promise((resolve) => server.close(resolve))
+        ])
+      ).map((e) => "cleanup: " + e)
+    );
   }
   if (failedRequests.length) {
     errors.push("failed requests:\n  " + failedRequests.join("\n  "));
@@ -669,8 +676,14 @@ async function smokeEmptySuggestions(browser) {
     const emptyVisible = await page.locator("[data-suggestions-empty]").isVisible();
     if (!emptyVisible) errors.push("empty suggestions: [data-suggestions-empty] not visible");
   } finally {
-    await page.close();
-    await new Promise((resolve) => server.close(resolve));
+    errors.push(
+      ...(
+        await runCleanup([
+          () => page.close(),
+          () => new Promise((resolve) => server.close(resolve))
+        ])
+      ).map((e) => "cleanup: " + e)
+    );
   }
   if (failedRequests.length) {
     errors.push("failed requests:\n  " + failedRequests.join("\n  "));
@@ -867,8 +880,14 @@ async function smokeLiveRows(browser) {
     )
       errors.push("live rows: after clearLiveRows: " + JSON.stringify(after));
   } finally {
-    await page.close();
-    await new Promise((resolve) => server.close(resolve));
+    errors.push(
+      ...(
+        await runCleanup([
+          () => page.close(),
+          () => new Promise((resolve) => server.close(resolve))
+        ])
+      ).map((e) => "cleanup: " + e)
+    );
   }
   if (failedRequests.length) {
     errors.push("failed requests:\n  " + failedRequests.join("\n  "));
@@ -977,7 +996,7 @@ async function smokeLiveRowPricing(browser) {
       if (v.spend !== want) errors.push(`stub bill: Forecast ${v.spend}, the Bill ${want}`);
       errors.push(...a.errors.map((e) => "stub bill: " + e));
     } finally {
-      await a.page.close();
+      errors.push(...(await runCleanup([() => a.page.close()])).map((e) => "cleanup: " + e));
     }
 
     // (2) the real bill-math: role fallback, zero tokens, no time, the span marker
@@ -1037,7 +1056,7 @@ async function smokeLiveRowPricing(browser) {
       if (v3.models.includes("auto")) errors.push("the span marker is a model row: " + v3.models);
       errors.push(...b.errors.map((e) => "real bill-math: " + e));
     } finally {
-      await b.page.close();
+      errors.push(...(await runCleanup([() => b.page.close()])).map((e) => "cleanup: " + e));
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -1137,8 +1156,14 @@ async function smokeLiveRowDebounce(browser) {
     if (late !== 2) errors.push("destroy: a row or clear after destroy repainted: " + late);
     errors.push(...c.errors.map((e) => "debounce: " + e));
   } finally {
-    await page.close();
-    await new Promise((resolve) => server.close(resolve));
+    errors.push(
+      ...(
+        await runCleanup([
+          () => page.close(),
+          () => new Promise((resolve) => server.close(resolve))
+        ])
+      ).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -1179,7 +1204,7 @@ async function smokeLiveRowClear(browser) {
         );
       errors.push(...a.errors.map((e) => "clear: " + e));
     } finally {
-      await a.page.close();
+      errors.push(...(await runCleanup([() => a.page.close()])).map((e) => "cleanup: " + e));
     }
 
     const hist = {
@@ -1227,7 +1252,7 @@ async function smokeLiveRowClear(browser) {
         errors.push("clear: the history session's What-if after the clear: " + sel.whatIf);
       errors.push(...b.errors.map((e) => "clear (picker): " + e));
     } finally {
-      await b.page.close();
+      errors.push(...(await runCleanup([() => b.page.close()])).map((e) => "cleanup: " + e));
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -1429,7 +1454,7 @@ async function smokeLivePricingParity(browser) {
           errors.push(tag + "a raw source, model or path reached the markup");
         errors.push(...p.errors.map((e) => tag + e));
       } finally {
-        await p.page.close();
+        errors.push(...(await runCleanup([() => p.page.close()])).map((e) => "cleanup: " + e));
       }
     }
   } finally {
@@ -1508,8 +1533,14 @@ async function smokeLiveStaleAgents(browser) {
       errors.push("stale: jump detail " + JSON.stringify(jumped));
     errors.push(...p.errors.map((e) => "stale: " + e));
   } finally {
-    await p.page.close();
-    await new Promise((resolve) => server.close(resolve));
+    errors.push(
+      ...(
+        await runCleanup([
+          () => p.page.close(),
+          () => new Promise((resolve) => server.close(resolve))
+        ])
+      ).map((e) => "cleanup: " + e)
+    );
   }
   return errors;
 }
@@ -1562,7 +1593,7 @@ async function smokeHonestySource(browser) {
       if (!names(back, "Cursor routing")) errors.push("back to Cursor: " + JSON.stringify(back));
       errors.push(...p.errors);
     } finally {
-      await p.page.close();
+      errors.push(...(await runCleanup([() => p.page.close()])).map((e) => "cleanup: " + e));
     }
     const h = await openLiveHarness(browser, port, [histEvent]);
     try {
@@ -1572,7 +1603,7 @@ async function smokeHonestySource(browser) {
         errors.push("history session on Claude Code: " + JSON.stringify(hist));
       errors.push(...h.errors);
     } finally {
-      await h.page.close();
+      errors.push(...(await runCleanup([() => h.page.close()])).map((e) => "cleanup: " + e));
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -1657,7 +1688,7 @@ async function smokeMoneyFormat(browser) {
         if (cells.some((c) => /\.\d{4}/.test(c))) errors.push(tag + "four decimals: " + cells);
         errors.push(...p.errors.map((e) => tag + e));
       } finally {
-        await p.page.close();
+        errors.push(...(await runCleanup([() => p.page.close()])).map((e) => "cleanup: " + e));
       }
     }
     /* Demo: every money figure is two or three decimals, never four */
@@ -1672,7 +1703,7 @@ async function smokeMoneyFormat(browser) {
       if (!cells.length || cells.some((c) => !/^\$\d+\.\d{2,3}$/.test(c)))
         errors.push("money (demo): " + JSON.stringify(cells));
     } finally {
-      await d.close();
+      errors.push(...(await runCleanup([() => d.close()])).map((e) => "cleanup: " + e));
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -1688,6 +1719,7 @@ async function main() {
   }
 
   const browser = await chromium.launch({ headless: true });
+  const closeErrors = [];
   try {
     all.push(...(await smokeFile(browser)).map((e) => "[demo file] " + e));
     all.push(...(await smokeHttp(browser)).map((e) => "[demo http] " + e));
@@ -1701,13 +1733,12 @@ async function main() {
     all.push(...(await smokeMoneyFormat(browser)).map((e) => "[money] " + e));
     all.push(...(await smokeHonestySource(browser)).map((e) => "[honesty] " + e));
   } finally {
-    await browser.close();
+    // the collected failures print first: no body or cleanup error may hide them
+    if (all.length) console.error("Insights smoke failed:\n- " + all.join("\n- "));
+    closeErrors.push(...(await runCleanup([() => browser.close()])));
   }
 
-  if (all.length) {
-    console.error("Insights smoke failed:\n- " + all.join("\n- "));
-    process.exit(1);
-  }
+  if (all.length || closeErrors.length) process.exit(1);
   console.log("Insights smoke OK · Demo forecast/suggestions/replay/what-if");
 }
 

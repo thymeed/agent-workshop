@@ -12,7 +12,7 @@ const http = require("http");
 const fs = require("fs");
 const net = require("net");
 const path = require("path");
-const { mkTmp, rmTmp } = require("./helpers/tmp");
+const { mkTmp, rmTmp, runCleanup } = require("./helpers/tmp");
 
 const PLANTED = "zqplanted";
 const PROMPT = "zqprompttoken";
@@ -98,9 +98,12 @@ function plant(home) {
   return dir;
 }
 
+// reported as they happen; any of them fails the run at the end of main()
+const cleanupErrors = [];
+
 async function main() {
-  const root = mkTmp("today-bridge-");
   const { startBridge, stopBridge } = require("../live-bridge.js");
+  const root = mkTmp("today-bridge-");
   try {
     const home = path.join(root, "home");
     const emptyHome = path.join(root, "empty-home");
@@ -130,7 +133,7 @@ async function main() {
       assert.strictEqual(none.status, 409, "no selection");
       assert.deepStrictEqual(none.json, { ok: false, error: "No project selected" });
     } finally {
-      await stopBridge();
+      cleanupErrors.push(...(await runCleanup([stopBridge])));
     }
 
     port = await start(home);
@@ -163,7 +166,7 @@ async function main() {
         assert.ok(!r.text.includes(bad), "the body carries none of: " + bad);
       }
     } finally {
-      await stopBridge();
+      cleanupErrors.push(...(await runCleanup([stopBridge])));
     }
 
     /* a project discovery no longer lists (removed folder, stopped distro) is not read */
@@ -185,8 +188,9 @@ async function main() {
     assert.deepStrictEqual(gone.reasons, ["project-unreadable"]);
     console.log("claude code today bridge OK");
   } finally {
-    rmTmp(root);
+    cleanupErrors.push(...(await runCleanup([() => rmTmp(root)])));
   }
+  if (cleanupErrors.length) process.exit(1);
 }
 
 main().catch((err) => {

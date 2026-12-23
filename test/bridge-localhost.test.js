@@ -7,6 +7,7 @@ process.env.BRIDGE_TEST = "1";
 
 const http = require("http");
 const { startBridgeForSmoke, stopBridgeForSmoke } = require("./bridge-smoke-harness.js");
+const { runCleanup } = require("./helpers/tmp");
 
 function request(
   port,
@@ -63,6 +64,7 @@ function request(
 async function main() {
   const { port } = await startBridgeForSmoke();
   const errors = [];
+  let closeErrors = [];
   const origin = `http://127.0.0.1:${port}`;
   const baseHeaders = { Host: `127.0.0.1:${port}` };
 
@@ -252,13 +254,12 @@ async function main() {
       errors.push("dashboard HTML not served for localhost");
     }
   } finally {
-    await stopBridgeForSmoke();
+    // the collected failures print first: no body or cleanup error may hide them
+    if (errors.length) console.error("Bridge localhost lockdown failed:\n- " + errors.join("\n- "));
+    closeErrors = await runCleanup([stopBridgeForSmoke]);
   }
 
-  if (errors.length) {
-    console.error("Bridge localhost lockdown failed:\n- " + errors.join("\n- "));
-    process.exit(1);
-  }
+  if (errors.length || closeErrors.length) process.exit(1);
   console.log(
     "Bridge localhost lockdown OK · free port " + port + " · static/CSRF/CORS checks passed"
   );

@@ -158,9 +158,7 @@ async function main() {
   /* The Claude Code default reads <home>/.claude/projects: point the home variables at a folder
      inside the project so the developer's real Windows/POSIX sessions (and any inherited Cursor
      folder) are not read. Electron needs its profile outside the fake home: see --user-data-dir. */
-  const scratchBase = path.join(ROOT, ".scratch");
-  fs.mkdirSync(scratchBase, { recursive: true });
-  const fakeHome = fs.mkdtempSync(path.join(scratchBase, "electron-home-"));
+  const fakeHome = tmp("home");
 
   // one planted project: proves the bridge read this home, not the developer's
   const plantedDir = path.join(fakeHome, ".claude", "projects", "enc-demo");
@@ -298,15 +296,11 @@ async function main() {
   } finally {
     killTree(child);
     await sleep(800);
-    let err = rmTmpAll([projectsRoot, eventLogDir, userData]);
-    try {
-      fs.rmSync(fakeHome, { recursive: true, force: true });
-    } catch (e) {
-      if (err === undefined) err = e;
-    }
-    cleanupErr = err;
+    cleanupErr = rmTmpAll([projectsRoot, eventLogDir, userData, fakeHome]);
+    // printed here: a test error skips the exit below
+    if (cleanupErr) console.error("cleanup:", cleanupErr);
   }
-  if (cleanupErr) throw cleanupErr;
+  if (cleanupErr) process.exit(1);
 }
 
 main().catch((err) => {

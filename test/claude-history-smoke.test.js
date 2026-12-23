@@ -6,7 +6,7 @@
  * drives the stage, and no path, prompt text or opaque id reaches the page text, the
  * browser console or the page errors. A project pick keeps the Stage view, and a switch to
  * Cursor hides the picker. The browser profile, the planted home and the event log live
- * under .scratch/ (never system temp).
+ * under .scratch/test-tmp/ (never system temp).
  */
 "use strict";
 
@@ -19,8 +19,9 @@ const { startBridge, stopBridge } = require("../live-bridge.js");
 const { getFreePort } = require("./bridge-smoke-harness.js");
 const L = require("./helpers/claude-lines");
 const { buildForbidden } = require("./helpers/privacy-patterns");
+const { mkTmp, rmTmpAll } = require("./helpers/tmp");
 
-const SCRATCH = path.join(__dirname, "..", ".scratch", "claude-history-smoke");
+const SCRATCH = mkTmp("claude-history-smoke-");
 const HOME = path.join(SCRATCH, "home");
 const PROFILE = path.join(SCRATCH, "profile");
 const LOG_DIR = path.join(SCRATCH, "app-data");
@@ -220,7 +221,7 @@ function trace(label, s) {
 
 async function main() {
   const errors = [];
-  fs.rmSync(SCRATCH, { recursive: true, force: true });
+  const closeErrors = [];
   const proj = path.join(HOME, ".claude", "projects");
   const nowMs = Date.now();
   const minute = (ms) => Math.floor(ms / 60000) * 60000;
@@ -1033,18 +1034,29 @@ async function main() {
     if (!hiddenOnCursor) errors.push("the Claude Code picker is shown on the Cursor source");
     await page.screenshot({ path: path.join(SCRATCH, "claude-history.png") });
   } finally {
-    await ctx.close();
-    await stopBridge();
-    fs.rmSync(SCRATCH, { recursive: true, force: true });
+    try {
+      await ctx.close();
+    } catch (e) {
+      closeErrors.push(e);
+    }
+    try {
+      await stopBridge();
+    } catch (e) {
+      closeErrors.push(e);
+    }
+    const rmError = rmTmpAll([SCRATCH]);
+    if (rmError) closeErrors.push(rmError);
+    /* the test's own failures print first: no body or cleanup error may hide them */
+    if (errors.length) console.error("claude-history-smoke FAILED:\n - " + errors.join("\n - "));
+    for (const e of closeErrors) console.error("cleanup:", e);
   }
-  if (errors.length) {
-    console.error("claude-history-smoke FAILED:\n - " + errors.join("\n - "));
-    process.exit(1);
-  }
+  if (errors.length || closeErrors.length) process.exit(1);
   console.log("claude-history-smoke OK · two in-window sessions listed, replayed, no leaks");
 }
 
 main().catch((err) => {
   console.error(err);
+  const rmError = rmTmpAll([SCRATCH]); // a failed setup never reached the run's own cleanup
+  if (rmError) console.error("cleanup:", rmError);
   process.exit(1);
 });
