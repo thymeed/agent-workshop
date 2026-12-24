@@ -306,6 +306,18 @@
     setTip(el, label + " · " + tip, text);
   }
 
+  /** Paint one card's effort from a WorkshopEffort view. Its tooltip is written only here. */
+  function setEffort(role, view) {
+    var card = cards[role];
+    var box = card && card.querySelector(".effort");
+    if (!box || !view) return;
+    var word = box.querySelector(".effort-word");
+    if (word) word.textContent = view.text;
+    var bars = box.querySelector(".effort-bars");
+    if (bars) bars.setAttribute("data-level", view.level);
+    setTip(box, view.tip, view.detail);
+  }
+
   function decorateCardTips(role) {
     var card = cards[role];
     var tips = roleTables().cardTips[role];
@@ -313,7 +325,6 @@
 
     var nameEl = card.querySelector(".card-name");
     var roleEl = card.querySelector(".card-role");
-    var effortEl = card.querySelector(".effort");
     var priceEl = card.querySelector(".price");
     var scoutEl = card.querySelector(".readonly-pill");
     var callsEl = card.querySelector(".call-count");
@@ -322,7 +333,6 @@
 
     setTip(nameEl, tips.name, tips.nameDetail);
     setTip(roleEl, tips.role, tips.roleDetail);
-    setTip(effortEl, tips.effort, tips.effortDetail);
     setTip(priceEl, tips.price, tips.priceDetail);
     if (scoutEl && tips.scout) setTip(scoutEl, tips.scout, tips.scoutDetail);
     if (callsEl && tips.calls) setTip(callsEl, tips.calls, tips.callsDetail);
@@ -1108,6 +1118,7 @@
     onModeChange: onModeChange,
     setActive: setActive,
     setStatus: setStatus,
+    setEffort: setEffort,
     prettyStatusText: prettyStatusText,
     formatStatusHtml: formatStatusHtml,
     faceMarkup: faceMarkup,

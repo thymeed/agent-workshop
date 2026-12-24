@@ -39,7 +39,6 @@ function load() {
     prefersReducedMotion: () => false,
     setActive: record("setActive"),
     setCalls: record("setCalls"),
-    setEffort: record("setEffort"),
     setPlaying: record("setPlaying"),
     setStatus: record("setStatus"),
     setSubs: record("setSubs"),
@@ -165,6 +164,31 @@ test("accounts one subagent per delegated read", () => {
     subsid,
     "the subagent count never goes backwards"
   );
+});
+
+test("every step names its acting agent, in the order of the story", () => {
+  const { mod, calls } = load();
+  const actors = [];
+  for (let i = 0; i < mod.steps.length; i++) {
+    calls.length = 0;
+    mod.steps[i]();
+    const named = calls.filter((c) => c.name === "setUsageSnapshot").map((c) => c.args[1]);
+    actors.push(named.join());
+  }
+  assert.deepEqual(actors, [
+    "opus",
+    "advisor",
+    "advisor",
+    "explorer",
+    "researcher",
+    "worker",
+    "worker",
+    "advisor",
+    "advisor",
+    "worker",
+    "advisor",
+    "opus"
+  ]);
 });
 
 test("every usage snapshot carries all six model buckets", () => {

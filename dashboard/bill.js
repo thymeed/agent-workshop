@@ -322,8 +322,16 @@
     syncDailyStats();
   }
 
-  function setEffort(label) {
-    if (d.hud.effort) d.hud.effort.textContent = label || "mixed";
+  /** view: the chip entry of WorkshopEffort.view() ({ text, tip, detail }). */
+  function setEffort(view) {
+    var el = d.hud.effort;
+    if (!el) return;
+    el.textContent = (view && view.text) || "–";
+    var chip = el.parentElement;
+    if (chip && view && view.tip) {
+      chip.setAttribute("data-tip", view.tip);
+      chip.setAttribute("data-tip-detail", view.detail);
+    }
   }
 
   window.WorkshopBill = {
