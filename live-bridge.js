@@ -167,6 +167,7 @@ let claudeTail = null;
 /** Latest slot -> model id map sent to the dashboard (Claude Code mode), '{}' until known. */
 let claudeModels = {};
 let claudeSeen = {};
+let claudeEfforts = {};
 /** Ingest polls per scan while capped unread bytes remain (keeps catch-up fast, bounded). Waits
  * the ingest counts in polls (meta wait, child hold, session hold) are never spun through. */
 const MAX_CATCHUP_POLLS = 20;
@@ -646,6 +647,7 @@ function beginClaudeTail() {
   claudeTail = null;
   claudeModels = {};
   claudeSeen = {};
+  claudeEfforts = {};
   claudeDriftAt = null;
   const dir = claudeCode && claudeCode.projectDir();
   if (!dir) return;
@@ -661,14 +663,17 @@ function beginClaudeTail() {
 
 /** Send the slot -> model map when it changed (the dashboard feeds it to RoleProfiles.setModels). */
 function publishClaudeModels(t) {
-  const map = wire.resolveSlotModels(t.ingest.models());
-  const seen = wire.resolveSlotSeen(t.ingest.models());
-  const text = JSON.stringify([map, seen]);
+  const m = t.ingest.models();
+  const map = wire.resolveSlotModels(m);
+  const seen = wire.resolveSlotSeen(m);
+  const efforts = wire.resolveSlotEfforts(m);
+  const text = JSON.stringify([map, seen, efforts]);
   if (text === t.models) return;
   t.models = text;
   claudeModels = map;
   claudeSeen = seen;
-  broadcastSse("models", { models: map, seen });
+  claudeEfforts = efforts;
+  broadcastSse("models", { models: map, seen, efforts });
 }
 
 /** One row of a Claude Code session: event always, alert only when live. */
@@ -832,6 +837,7 @@ async function claudeStatusPayload(cc) {
     },
     models: claudeModels,
     seen: claudeSeen,
+    efforts: claudeEfforts,
     ingest: ing
       ? {
           files: ing.files,
@@ -904,6 +910,7 @@ function setSource(next) {
   } else {
     claudeTail = null;
     claudeModels = {};
+    claudeEfforts = {};
     resetWatchState();
   }
 }
@@ -1996,6 +2003,7 @@ function createServer() {
         hello.projectLabel = sel.label;
         hello.models = claudeModels;
         hello.seen = claudeSeen;
+        hello.efforts = claudeEfforts;
       }
       res.write(`event: hello\ndata: ${JSON.stringify(hello)}\n\n`);
       const backlog = events.slice(-40);
@@ -2300,6 +2308,7 @@ function stopBridge() {
     claudeTail = null;
     claudeModels = {};
     claudeSeen = {};
+    claudeEfforts = {};
     claudeDriftAt = null;
     for (const res of sseClients) {
       try {

@@ -143,7 +143,10 @@ function plantFamily(name, ageMs) {
   const lines = [
     JSON.stringify({ type: "user", cwd: "/home/" + PLANTED + "/proj-demo", sessionId: sid }),
     L.userTurn("please do " + PROMPT, sid),
-    L.assistant([L.toolUse("toolu_r", "Read", { file_path: SECRET_FILE })], { sessionId: sid }),
+    L.assistant([L.toolUse("toolu_r", "Read", { file_path: SECRET_FILE })], {
+      sessionId: sid,
+      effort: "high"
+    }),
     L.assistant([L.agentCall("toolu_1", "Explore", "haiku", { prompt: PROMPT })], {
       sessionId: sid
     }),
@@ -265,6 +268,9 @@ async function main() {
     assert.ok(one.json.events.every((e) => e.replay === true));
     const read = one.json.events.find((e) => e.activity && e.activity.kind === "read");
     assert.strictEqual(read.activity.path, "zqsecretfile.js");
+    assert.strictEqual(read.effort, "high", "a loaded event carries its line's effort");
+    const launch = one.json.events.find((e) => e.kind === "delegates");
+    assert.ok(!("effort" in launch), "a line without one gives no effort key");
     assert.ok(one.json.events.some((e) => e.source === "subagent:1"));
     assert.deepStrictEqual(
       one.json.agents.map((a) => [a.key, a.parentToolUseId]),

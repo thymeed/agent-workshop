@@ -321,7 +321,7 @@ test("the parser remembers own and declared models per role, and the ingest hand
     ].join("\n") + "\n"
   );
   const empty = I.createClaudeCodeIngest({ projectDir: path.join(ROOT, "nothing-here") });
-  assert.deepEqual(empty.models(), { own: {}, declared: {}, seen: {} });
+  assert.deepEqual(empty.models(), { own: {}, declared: {}, seen: {}, effort: {} });
   const ing = I.createClaudeCodeIngest({ projectDir: dir });
   ing.poll();
   const m = ing.models();
@@ -330,6 +330,55 @@ test("the parser remembers own and declared models per role, and the ingest hand
   const slots = W.resolveSlotModels(m);
   assert.equal(slots.opus, "claude-opus-4-1");
   assert.equal(slots.worker, "claude-sonnet-5-6");
+});
+
+const NO_EFFORTS = { opus: "", advisor: "", worker: "", explorer: "", researcher: "" };
+
+test("eventFromRow copies a well-formed effort and drops every other value", () => {
+  const row = { role: "parent", kind: "status", message: "thinking" };
+  for (const ok of ["a", "medium", "abcdefghijkl"]) {
+    assert.equal(W.eventFromRow({ ...row, effort: ok }).effort, ok);
+  }
+  const bad = [undefined, null, 3, {}, ["high"], "", "Medium", " medium", "abcdefghijklm"];
+  bad.push("medium" + String.fromCharCode(10), "me" + String.fromCharCode(0x200b) + "dium");
+  bad.push("/home/user", "<b>x</b>");
+  for (const value of bad) {
+    const ev = W.eventFromRow({ ...row, effort: value });
+    assert.equal("effort" in ev, false, JSON.stringify(value));
+  }
+});
+
+test("resolveSlotEfforts gives all five slots from own, well-formed values only", () => {
+  const got = W.resolveSlotEfforts({
+    effort: { parent: "high", planner: "low", researcher: "max", worker: "BAD", reviewer: "medium" }
+  });
+  assert.deepEqual(got, {
+    opus: "high",
+    advisor: "low",
+    worker: "",
+    explorer: "max",
+    researcher: "medium"
+  });
+  assert.deepEqual(W.resolveSlotEfforts(), NO_EFFORTS);
+  assert.deepEqual(W.resolveSlotEfforts(null), NO_EFFORTS);
+  const keys = JSON.parse('{"effort":{"__proto__":"high","constructor":"high"}}');
+  assert.deepEqual(W.resolveSlotEfforts(keys), NO_EFFORTS);
+  const inherited = { effort: Object.create({ parent: "high" }) };
+  assert.deepEqual(W.resolveSlotEfforts(inherited), NO_EFFORTS);
+});
+
+test("the ingest hands out a copy of the efforts the parser remembered", () => {
+  const dir = path.join(ROOT, "proj-effort");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, L.SESSION + ".jsonl"),
+    L.assistant([{ type: "text", text: "x" }], { effort: "high" }) + "\n"
+  );
+  const ing = I.createClaudeCodeIngest({ projectDir: dir });
+  ing.poll();
+  assert.deepEqual(ing.models().effort, { parent: "high" });
+  ing.models().effort.parent = "low";
+  assert.equal(W.resolveSlotEfforts(ing.models()).opus, "high");
 });
 
 test("a synthetic model line does not become the Lead's model", () => {

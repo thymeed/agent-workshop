@@ -17,6 +17,7 @@ function assistant(content, opts = {}) {
     type: "assistant",
     sessionId: opts.sessionId || SESSION,
     timestamp: stamp(),
+    ...(opts.effort === undefined ? {} : { effort: opts.effort }),
     message: {
       id: opts.id || "msg_" + tick,
       model: opts.model || "claude-opus-5-5",

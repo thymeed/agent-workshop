@@ -53,6 +53,99 @@ const u = (inn, out, cr, cw) => ({
 });
 const text = [{ type: "text", text: "SECRET-REPLY" }];
 
+const OPUS = "claude-opus-5-5";
+const effortLine = (effort, blocks, extra, model) =>
+  asst("e", model || OPUS, u(1, 1), blocks || text, { effort, ...extra });
+
+test("effort: every row of an assistant line carries it", () => {
+  const state = P.createState();
+  const blocks = [
+    { type: "thinking", thinking: "x" },
+    ...text,
+    { type: "tool_use", id: "toolu_r", name: "Read", input: { file_path: "a.js" } },
+    { type: "tool_use", id: "toolu_w", name: "Agent", input: { subagent_type: "worker" } }
+  ];
+  const rows = P.parseLine(effortLine("high", blocks), state);
+  assert.deepEqual(
+    rows.map((r) => r.effort),
+    ["high", "high", "high", "high"]
+  );
+  const only = P.parseLine(effortLine("low", []), P.createState());
+  assert.deepEqual(
+    only.map((r) => [r.message, r.effort]),
+    [["working", "low"]]
+  );
+});
+
+test("effort: a malformed value gives no key and leaves the remembered one", () => {
+  const state = P.createState();
+  for (const ok of ["a", "abcdefghijkl", "medium"]) {
+    assert.equal(P.parseLine(effortLine(ok), state)[0].effort, ok);
+    assert.equal(state.roleModels.effort.parent, ok);
+  }
+  const bad = [undefined, null, 3, {}, ["high"], "", "Medium", " medium", "abcdefghijklm"];
+  bad.push("high" + String.fromCharCode(10), "hi" + String.fromCharCode(0x200b) + "gh");
+  bad.push("/home/user", "<b>x</b>");
+  for (const value of bad) {
+    const rows = P.parseLine(effortLine(value), state);
+    assert.equal(rows.length, 1);
+    assert.equal("effort" in rows[0], false, JSON.stringify(value));
+    assert.equal(state.roleModels.effort.parent, "medium", JSON.stringify(value));
+  }
+});
+
+test("effort: any real model counts, also one the app does not know", () => {
+  for (const model of [OPUS, "claude-mythos-5", "gpt-6"]) {
+    const state = P.createState();
+    const rows = P.parseLine(effortLine("high", text, {}, model), state);
+    assert.equal(rows[0].effort, "high", model);
+    assert.deepEqual(state.roleModels.effort, { parent: "high" }, model);
+  }
+});
+
+test("effort: a line without a real model gives no key and no change in the map", () => {
+  const none = [undefined, null, 3, {}, "", "   ", "<synthetic>", " <other>", "inherit", "Auto"];
+  for (const model of none) {
+    const state = P.createState();
+    P.parseLine(effortLine("low"), state);
+    const line = effortLine("high");
+    line.message.model = model;
+    const rows = P.parseLine(line, state);
+    assert.equal(rows.length, 1);
+    assert.equal("effort" in rows[0], false, JSON.stringify(model));
+    assert.deepEqual(state.roleModels.effort, { parent: "low" }, JSON.stringify(model));
+  }
+});
+
+test("effort: a user line is ignored, also one that names a model", () => {
+  const state = P.createState();
+  const user = P.parseLine(
+    { type: "user", effort: "high", message: { role: "user", model: OPUS, content: "task" } },
+    state
+  );
+  assert.equal(user.length, 1);
+  assert.equal("effort" in user[0], false);
+  assert.deepEqual(state.roleModels.effort, {});
+});
+
+test("effort: parent and child keep their own, the delegates row carries the parent's", () => {
+  const state = P.createState();
+  const call = { type: "tool_use", id: "toolu_w", name: "Agent", input: {} };
+  call.input.subagent_type = "worker";
+  const delegate = P.parseLine(effortLine("high", [call]), state)[0];
+  assert.equal(delegate.kind, "delegates");
+  assert.equal(delegate.effort, "high");
+  assert.deepEqual(state.roleModels.effort, { parent: "high" });
+  const child = { isSidechain: true, agentId: "agent1" };
+  const meta = { meta: { agentType: "worker" } };
+  const row = P.parseLine(effortLine("low", text, child), state, meta)[0];
+  assert.equal(row.effort, "low");
+  assert.deepEqual(state.roleModels.effort, { parent: "high", worker: "low" });
+  P.parseLine(effortLine("max"), state);
+  P.parseLine(effortLine(undefined), state);
+  assert.deepEqual(state.roleModels.effort, { parent: "max", worker: "low" });
+});
+
 test("fixtures: Agent calls become spawn rows with the right role and model", () => {
   const { rows } = parseSession();
   const spawns = rows.filter((r) => r.type === "spawn" && r.kind === "delegates" && !r.agentId);

@@ -36,6 +36,8 @@ const FORBIDDEN = buildForbidden(
   [PLANTED, PROMPT, HOME, SCRATCH, jsonEsc(HOME), jsonEsc(SCRATCH), "/home/"].filter(Boolean)
 );
 const DRIVE_PATH = /[A-Za-z]:(\\|\/)/;
+const OTHER_DIR = path.join(HOME, ".claude", "projects", "enc-b");
+const EMPTY_HOME = path.join(SCRATCH, "empty-home");
 const SECRET_FILE = "/home/" + PLANTED + "/proj-demo/zqsecretfile.js";
 const SESSION_2 = "99999999-8888-4777-8666-555555555555";
 
@@ -126,7 +128,8 @@ function firstSession() {
     JSON.stringify({ type: "user", cwd: "/home/" + PLANTED + "/proj-demo", sessionId: L.SESSION }),
     L.userTurn("please do " + PROMPT),
     L.assistant([L.toolUse("toolu_r", "Read", { file_path: SECRET_FILE })], {
-      usage: { input_tokens: 100, output_tokens: 50 }
+      usage: { input_tokens: 100, output_tokens: 50 },
+      effort: "high"
     }),
     L.assistant([L.agentCall("toolu_1", "Explore", "haiku", { prompt: PROMPT })]),
     L.agentResult("toolu_1", "agent1"),
@@ -147,6 +150,9 @@ function firstSession() {
   return lines.join("\n") + "\n";
 }
 
+const efforts = (opus) => ({ opus, advisor: "", worker: "", explorer: "", researcher: "" });
+const helloLine = (text) => /event: hello\ndata: (.*)\n/.exec(text)[1];
+
 // reported as they happen; any of them fails the run at the end of main()
 const cleanupErrors = [];
 
@@ -161,6 +167,17 @@ async function main() {
     "the first session needs several capped polls"
   );
   fs.writeFileSync(session1, first);
+  // a second project for the switch below, older, so the auto-select still takes the first
+  fs.mkdirSync(OTHER_DIR, { recursive: true });
+  fs.writeFileSync(
+    path.join(OTHER_DIR, L.SESSION + ".jsonl"),
+    [
+      JSON.stringify({ type: "user", cwd: "/home/" + PLANTED + "/proj-other" }),
+      L.assistant([{ type: "text", text: "x" }], { model: "claude-sonnet-5-6", effort: "low" })
+    ].join("\n") + "\n"
+  );
+  const old = new Date(Date.now() - 3600000);
+  fs.utimesSync(path.join(OTHER_DIR, L.SESSION + ".jsonl"), old, old);
 
   const { startBridge, stopBridge } = require("../live-bridge.js");
   const toasts = [];
@@ -170,7 +187,7 @@ async function main() {
     quiet: true,
     projectsRoot: CURSOR_ROOT,
     // a named Cursor folder starts Cursor; the switch below then moves to Claude Code, which
-    // auto-selects the newest project (the only one here); the explicit select below repeats it
+    // auto-selects the newest project (the first one here); the explicit select below repeats it
     dir: path.join(CURSOR_ROOT, "cur-x", "agent-transcripts"),
     eventLogDir: LOG_DIR,
     reuseExisting: false,
@@ -228,6 +245,7 @@ async function main() {
     assert.strictEqual(st1.models.opus, "claude-opus-5-5");
     assert.strictEqual(st1.seen.explorer, true, "the first session used the Explore slot");
     assert.strictEqual(st1.seen.advisor, false, "no planner in the first session");
+    assert.deepStrictEqual(st1.efforts, efforts("high"), "a later line without one keeps it");
     assert.strictEqual((await alertsOf(port)).length, 0, "the replay raised no alert");
     assert.strictEqual(toasts.length, 0, "the replay raised no toast");
     assert.ok(!stream.text().includes("event: alert"), "no alert on the stream during replay");
@@ -295,6 +313,40 @@ async function main() {
     assert.strictEqual(stP.seen.advisor, true, "a planner with no model is seen");
     assert.deepStrictEqual(stP.models, modelsBefore, "the model map is unchanged");
 
+    // the effort alone changes (same model, same seen); malformed values after it change nothing
+    const beforeEffort = stream.text().length;
+    const text = [{ type: "text", text: "x" }];
+    fs.appendFileSync(
+      session1,
+      [
+        L.assistant(text, { effort: "low" }),
+        L.assistant(text, { effort: "/home/" + PLANTED + "/x" }),
+        L.assistant(text, { effort: "max" + String.fromCharCode(10) })
+      ].join("\n") + "\n"
+    );
+    await waitFor(() => {
+      const add = stream.text().slice(beforeEffort);
+      return add.includes("event: models") && add.includes('"efforts":{"opus":"low"');
+    }, "a models event when only the effort changed");
+    await waitFor(
+      async () => (await events(port)).filter((e) => e.message === "reply").length >= 3,
+      "the three effort lines"
+    );
+    const replies = (await events(port)).filter((e) => e.message === "reply").slice(-3);
+    assert.deepStrictEqual(
+      replies.map((e) => e.effort),
+      ["low", undefined, undefined]
+    );
+    const stE = (await get(port, "/api/status")).json;
+    assert.deepStrictEqual(stE.efforts, efforts("low"));
+    assert.deepStrictEqual(stE.models, stP.models, "the model map is unchanged");
+    assert.deepStrictEqual(stE.seen, stP.seen, "seen is unchanged");
+    const mid = openStream(port);
+    await waitFor(() => /event: hello\ndata: .*\n/.test(mid.text()), "hello with an effort");
+    assert.deepStrictEqual(JSON.parse(helloLine(mid.text())).efforts, efforts("low"));
+    seen.push({ label: "SSE mid", text: mid.text() });
+    mid.close();
+
     // ---- a newer session clears and replays; its finished child is a replay, so no alert ----
     const resetsBefore = (stream.text().match(/event: reset/g) || []).length;
     const session2 = path.join(PROJECT_DIR, SESSION_2 + ".jsonl");
@@ -333,6 +385,7 @@ async function main() {
     assert.strictEqual(st2.ingest.sessions, 2);
     assert.strictEqual(st2.seen.advisor, true, "the new session used the planner");
     assert.strictEqual(st2.seen.explorer, false, "seen does not carry over a new session");
+    assert.deepStrictEqual(st2.efforts, efforts(""), "effort does not carry over a new session");
     await waitFor(() => {
       const afterReset = stream.text().slice(stream.text().lastIndexOf("event: reset"));
       const last = afterReset.split("event: models").pop();
@@ -358,6 +411,40 @@ async function main() {
     late.close();
     const claudeSse = stream.text().slice(stream.text().indexOf("event: reset"));
 
+    // ---- selecting another project starts from empty at once ----
+    fs.appendFileSync(
+      session2,
+      L.assistant([{ type: "text", text: "x" }], { sessionId: SESSION_2, effort: "high" }) + "\n"
+    );
+    const stA = await waitFor(async () => {
+      const st = (await get(port, "/api/status")).json;
+      return st.efforts.opus === "high" && st;
+    }, "project A's effort");
+    assert.ok(stA.models.opus && stA.models.advisor && stA.seen.advisor, "A has values to lose");
+    const other = (await get(port, "/api/projects")).json.projects.find(
+      (p) => p.label === "proj-other"
+    );
+    assert.ok(other, "the second project is listed");
+    assert.strictEqual((await post(port, "/api/select", { id: other.id })).status, 200);
+    const stB = (await get(port, "/api/status")).json;
+    const switched = openStream(port);
+    await waitFor(() => /event: hello\ndata: .*\n/.test(switched.text()), "the hello after B");
+    const helloB = JSON.parse(helloLine(switched.text()));
+    seen.push({ label: "SSE switched", text: switched.text() });
+    switched.close();
+    for (const [label, body] of Object.entries({ status: stB, hello: helloB })) {
+      assert.strictEqual(body.projectLabel || body.claudeCode.projectLabel, "proj-other");
+      assert.notStrictEqual(body.efforts.opus, "high", label + " keeps A's effort");
+      assert.notStrictEqual(body.models.opus, stA.models.opus, label + " keeps A's model");
+      assert.notStrictEqual(body.models.advisor, stA.models.advisor, label + " keeps A's planner");
+      assert.notStrictEqual(body.seen.advisor, true, label + " keeps A's seen");
+    }
+    assert.strictEqual((await post(port, "/api/select", { id: proj.id })).status, 200);
+    await waitFor(
+      async () => (await get(port, "/api/status")).json.efforts.opus === "high",
+      "project A again"
+    );
+
     // ---- leaving Claude Code drops the tail ----
     assert.strictEqual((await post(port, "/api/source", { source: "cursor" })).status, 200);
     fs.appendFileSync(session2, L.userTurn("late " + PROMPT, SESSION_2) + "\n");
@@ -370,6 +457,43 @@ async function main() {
     );
     assert.strictEqual(logSnapshot(), logBefore, "the Cursor event log is still untouched");
     stream.close();
+    // read with `request`: the Cursor status names its own folder, so it is not a recorded body
+    const stC = JSON.parse((await request(port, { path: "/api/status" })).body);
+    assert.ok(!("efforts" in stC), "no efforts key in the Cursor status");
+    const cursor = openStream(port);
+    await waitFor(() => /event: hello\ndata: .*\n/.test(cursor.text()), "the Cursor hello");
+    assert.ok(!("efforts" in JSON.parse(helloLine(cursor.text()))), "no efforts key on Cursor");
+    cursor.close();
+
+    // ---- a stop and restart with no Claude Code project starts from empty ----
+    assert.strictEqual((await post(port, "/api/source", { source: "claude-code" })).status, 200);
+    assert.strictEqual((await post(port, "/api/select", { id: proj.id })).status, 200);
+    await waitFor(
+      async () => (await get(port, "/api/status")).json.efforts.opus === "high",
+      "the effort before the stop"
+    );
+    await stopBridge();
+    fs.mkdirSync(path.join(EMPTY_HOME, ".claude", "projects"), { recursive: true });
+    const again = await getFreePort();
+    await startBridge({
+      port: again,
+      quiet: true,
+      projectsRoot: CURSOR_ROOT,
+      eventLogDir: LOG_DIR,
+      reuseExisting: false,
+      claudeCode: { platform: "linux", homedir: EMPTY_HOME }
+    });
+    const stR = (await get(again, "/api/status")).json;
+    const fresh = openStream(again);
+    await waitFor(() => /event: hello\ndata: .*\n/.test(fresh.text()), "the restart hello");
+    const helloR = JSON.parse(helloLine(fresh.text()));
+    seen.push({ label: "SSE restart", text: fresh.text() });
+    fresh.close();
+    for (const [label, body] of Object.entries({ status: stR, hello: helloR })) {
+      assert.deepStrictEqual(body.efforts, {}, label + " keeps the old efforts");
+      assert.deepStrictEqual(body.models, {}, label + " keeps the old models");
+      assert.deepStrictEqual(body.seen, {}, label + " keeps the old seen");
+    }
 
     // ---- every body and chunk ----
     seen.push({ label: "SSE", text: claudeSse });
