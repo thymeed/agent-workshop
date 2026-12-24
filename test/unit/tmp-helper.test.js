@@ -36,8 +36,9 @@ function countMkdtemp(fn) {
     );
 }
 
-test("mkTmp makes a folder under tmpRoot and rmTmp removes it", () => {
+test("mkTmp makes a folder under tmpRoot and rmTmp removes it", async () => {
   const dir = mkTmp("x-");
+  let cleanupErrors = [];
   try {
     assert.ok(fs.statSync(dir).isDirectory());
     assert.ok(path.basename(dir).startsWith("x-"));
@@ -46,13 +47,15 @@ test("mkTmp makes a folder under tmpRoot and rmTmp removes it", () => {
       "folder is not directly under the test temp root: " + path.basename(dir)
     );
   } finally {
-    rmTmp(dir);
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
   assert.equal(fs.existsSync(dir), false);
 });
 
 test("mkTmpAsync makes a folder under tmpRoot", async () => {
   const dir = await mkTmpAsync("y-");
+  let cleanupErrors = [];
   try {
     assert.ok(
       path.dirname(dir) === path.resolve(tmpRoot()),
@@ -60,8 +63,9 @@ test("mkTmpAsync makes a folder under tmpRoot", async () => {
     );
     assert.ok(fs.statSync(dir).isDirectory());
   } finally {
-    rmTmp(dir);
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 const outsideAbs = path.join(os.tmpdir(), "tmp-helper-never-" + process.pid + "-" + Date.now());
@@ -98,16 +102,20 @@ for (const [label, prefix] of BAD_PREFIXES) {
   });
 }
 
-test("rmTmp refuses a folder outside tmpRoot and leaves it intact", () => {
+test("rmTmp refuses a folder outside tmpRoot and leaves it intact", async () => {
   const outside = path.join(REPO, ".scratch", "tmp-helper-outside-" + process.pid);
   fs.mkdirSync(outside, { recursive: true });
+  let cleanupErrors = [];
   try {
     fs.writeFileSync(path.join(outside, "keep.txt"), "keep");
     assert.throws(() => rmTmp(outside));
     assert.equal(fs.readFileSync(path.join(outside, "keep.txt"), "utf8"), "keep");
   } finally {
-    fs.rmSync(outside, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([
+      () => fs.rmSync(outside, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    ]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test("rmTmp refuses tmpRoot itself and a .. escape", () => {
@@ -127,12 +135,13 @@ test("rmTmp removes a nested tree under tmpRoot", () => {
   assert.equal(fs.existsSync(dir), false);
 });
 
-test("rmTmpAll removes every folder even when one is refused, and returns the first error", () => {
+test("rmTmpAll removes every folder even when one is refused, and returns the first error", async () => {
   // Names that do not exist and sit outside tmpRoot, so nothing real can be deleted by mistake.
   const bad1 = path.join(REPO, ".scratch", "tmp-helper-all-absent-1-" + process.pid);
   const bad2 = path.join(REPO, ".scratch", "tmp-helper-all-absent-2-" + process.pid);
   const a = mkTmp("all-a-");
   const b = mkTmp("all-b-");
+  let cleanupErrors = [];
   try {
     fs.writeFileSync(path.join(a, "f.txt"), "x");
     const err = rmTmpAll([bad1, a, bad2, b]);
@@ -142,9 +151,12 @@ test("rmTmpAll removes every folder even when one is refused, and returns the fi
     assert.equal(fs.existsSync(a), false);
     assert.equal(fs.existsSync(b), false);
   } finally {
-    fs.rmSync(a, { recursive: true, force: true });
-    fs.rmSync(b, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([
+      () => fs.rmSync(a, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }),
+      () => fs.rmSync(b, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    ]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test("rmTmpAll returns undefined when every removal works, and for an empty list", () => {
@@ -160,7 +172,7 @@ test("rmTmpAll returns undefined when every removal works, and for an empty list
 // node --test spawns get it too) records each folder the child makes, so the check is exact even
 // while other files use tmpRoot() at the same time.
 for (const rel of ["test/event-log.test.js", "test/unit/transcript-tail.test.js"]) {
-  test("no temp folders are left behind by " + rel, { timeout: 240000 }, () => {
+  test("no temp folders are left behind by " + rel, { timeout: 240000 }, async () => {
     const logFile = path.join(
       REPO,
       ".scratch",
@@ -168,6 +180,7 @@ for (const rel of ["test/event-log.test.js", "test/unit/transcript-tail.test.js"
     );
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
     fs.rmSync(logFile, { force: true });
+    let cleanupErrors = [];
     try {
       const env = { ...process.env };
       // Inside a parent node --test run this would make the child skip the runner.
@@ -199,8 +212,11 @@ for (const rel of ["test/event-log.test.js", "test/unit/transcript-tail.test.js"
         "temp folders left behind (names only)"
       );
     } finally {
-      fs.rmSync(logFile, { force: true });
+      cleanupErrors = await runCleanup([
+        () => fs.rmSync(logFile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+      ]);
     }
+    assert.deepEqual(cleanupErrors, []);
   });
 }
 

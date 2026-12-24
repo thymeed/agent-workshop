@@ -8,9 +8,11 @@
 const fs = require("fs");
 const path = require("path");
 const assert = require("node:assert/strict");
-const { test, before, after } = require("node:test");
+const { test, after } = require("node:test");
 
-const ROOT = path.join(__dirname, "..", "..", ".scratch", "ingest-test-" + process.pid);
+const { mkTmp, rmTmp } = require("../helpers/tmp");
+
+const ROOT = mkTmp("ingest-test-");
 const EVENT_DIR = path.join(ROOT, "event-log-guard");
 fs.mkdirSync(EVENT_DIR, { recursive: true });
 // Any stray event-log write would land here (and fail the last test).
@@ -116,13 +118,7 @@ function tryLink(t, target, link, type) {
   }
 }
 
-before(() => {
-  fs.rmSync(ROOT, { recursive: true, force: true });
-  fs.mkdirSync(EVENT_DIR, { recursive: true });
-});
-after(() => {
-  fs.rmSync(ROOT, { recursive: true, force: true });
-});
+after(() => rmTmp(ROOT));
 
 test("parent is fed before children: child spawn rows get the parent role and model", () => {
   const dir = newProject();

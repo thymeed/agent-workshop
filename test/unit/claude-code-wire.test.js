@@ -16,11 +16,12 @@ const P = require("../../lib/claude-code-parse");
 const I = require("../../lib/claude-code-ingest");
 const L = require("../helpers/claude-lines");
 const { buildForbidden } = require("../helpers/privacy-patterns");
+const { mkTmp, rmTmp } = require("../helpers/tmp");
 
 const REPO = path.join(__dirname, "..", "..");
-const ROOT = path.join(REPO, ".scratch", "wire-test-" + process.pid);
+const ROOT = mkTmp("wire-test-");
 const BS = String.fromCharCode(92);
-after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+after(() => rmTmp(ROOT));
 
 function parseAll(lines, state) {
   const st = state || P.createState();

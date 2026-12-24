@@ -20,9 +20,9 @@ const {
   ID_KEYS,
   idKey
 } = require("../../scripts/sanitize-claude-transcript.js");
+const { mkTmp, rmTmp } = require("../helpers/tmp");
 const SCRIPT = path.join(REPO, "scripts", "sanitize-claude-transcript.js");
-const SCRATCH = path.join(REPO, ".scratch");
-const WORK = path.join(SCRATCH, `sanitize-test-${process.pid}`);
+const WORK = mkTmp("sanitize-test-");
 
 // Every planted token must be absent from all output.
 const SECRET = "secret" + "proj";
@@ -331,14 +331,7 @@ before(() => {
   run(["--session", input, "--out", out2, "--proj", "neutral", "--name", "s1"]);
 });
 
-after(() => {
-  fs.rmSync(WORK, { recursive: true, force: true });
-  try {
-    fs.rmdirSync(SCRATCH); // only if nothing else lives there
-  } catch {
-    /* not empty or already gone */
-  }
-});
+after(() => rmTmp(WORK));
 
 const outParent = () => path.join(out1, "neutral", "s1.jsonl");
 const outSubDir = () => path.join(out1, "neutral", "s1", "subagents");

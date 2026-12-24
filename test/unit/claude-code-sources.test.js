@@ -10,6 +10,7 @@ const crypto = require("crypto");
 const { test } = require("node:test");
 const S = require("../../lib/claude-code-sources.js");
 const { buildForbidden } = require("../helpers/privacy-patterns");
+const { mkTmp, rmTmp, runCleanup } = require("../helpers/tmp");
 
 const BS = String.fromCharCode(92);
 const NL = String.fromCharCode(10);
@@ -1103,12 +1104,11 @@ test("no salt given: a random per-process salt, never a fixed one", () => {
   assert.ok(seen.size > 1, "labels differ across processes: " + [...seen]);
 });
 
-test("loadOrCreateSalt: creates a 0600 16-byte file, reuses it, replaces a corrupt one", () => {
+test("loadOrCreateSalt: creates a 0600 16-byte file, reuses it, replaces a corrupt one", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const base = nodePath.join(__dirname, "..", "..", ".scratch");
-  nodeFs.mkdirSync(base, { recursive: true });
-  const dir = nodeFs.mkdtempSync(nodePath.join(base, "salt-test-"));
+  const dir = mkTmp("salt-test-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     const a = S.loadOrCreateSalt({ dir, fs: nodeFs });
@@ -1133,16 +1133,16 @@ test("loadOrCreateSalt: creates a 0600 16-byte file, reuses it, replaces a corru
     assert.equal(S.loadOrCreateSalt({ dir: sub, fs: nodeFs }).salt.length, 16);
     assert.ok(nodeFs.existsSync(nodePath.join(sub, "label-salt.bin")));
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("loadOrCreateSalt: a present file that cannot be read right now is never overwritten", () => {
+test("loadOrCreateSalt: a present file that cannot be read right now is never overwritten", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const base = nodePath.join(__dirname, "..", "..", ".scratch");
-  nodeFs.mkdirSync(base, { recursive: true });
-  const dir = nodeFs.mkdtempSync(nodePath.join(base, "salt-busy-"));
+  const dir = mkTmp("salt-busy-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     const first = S.loadOrCreateSalt({ dir, fs: nodeFs });
@@ -1178,8 +1178,9 @@ test("loadOrCreateSalt: a present file that cannot be read right now is never ov
     S.loadOrCreateSalt({ dir, fs: spy });
     assert.deepEqual(writes, [], "a valid salt file is read, not rewritten");
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test("loadOrCreateSalt: unreadable or unwritable gives a random in-memory salt and a note", () => {
@@ -1219,18 +1220,11 @@ test("loadOrCreateSalt: unreadable or unwritable gives a random in-memory salt a
   assert.deepEqual(written, [7], "only the temp file descriptor was written, never the final name");
 });
 
-function saltScratch(prefix) {
+test("loadOrCreateSalt: two first starts at once agree on the salt on disk", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const base = nodePath.join(__dirname, "..", "..", ".scratch");
-  nodeFs.mkdirSync(base, { recursive: true });
-  return nodeFs.mkdtempSync(nodePath.join(base, prefix));
-}
-
-test("loadOrCreateSalt: two first starts at once agree on the salt on disk", () => {
-  const nodeFs = require("fs");
-  const nodePath = require("path");
-  const dir = saltScratch("salt-race-");
+  const dir = mkTmp("salt-race-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     let other = null;
@@ -1252,14 +1246,16 @@ test("loadOrCreateSalt: two first starts at once agree on the salt on disk", () 
     assert.equal(a.note, undefined);
     assert.deepEqual(nodeFs.readdirSync(dir), ["label-salt.bin"], "no temp file left behind");
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("loadOrCreateSalt: the temp file is flushed before it is published, on both paths", () => {
+test("loadOrCreateSalt: the temp file is flushed before it is published, on both paths", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const dir = saltScratch("salt-sync-");
+  const dir = mkTmp("salt-sync-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     const spyFs = (log) => ({
@@ -1314,14 +1310,16 @@ test("loadOrCreateSalt: the temp file is flushed before it is published, on both
     assert.equal(d.salt.length, 16);
     assert.equal(d.note.code, "labels-unstable");
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("loadOrCreateSalt: a corrupt file is replaced only under the lock", () => {
+test("loadOrCreateSalt: a corrupt file is replaced only under the lock", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const dir = saltScratch("salt-lock-");
+  const dir = mkTmp("salt-lock-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     const lock = file + ".lock";
@@ -1403,14 +1401,16 @@ test("loadOrCreateSalt: a corrupt file is replaced only under the lock", () => {
     assert.equal(r5.note.code, "labels-unstable");
     assert.deepEqual(nodeFs.readFileSync(file), Buffer.alloc(3, 1));
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("loadOrCreateSalt: a lock file that cannot be read or removed (a hard error) gives up at once", () => {
+test("loadOrCreateSalt: a lock file that cannot be read or removed (a hard error) gives up at once", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const dir = saltScratch("salt-nohang-");
+  const dir = mkTmp("salt-nohang-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     const lock = file + ".lock";
@@ -1468,14 +1468,15 @@ test("loadOrCreateSalt: a lock file that cannot be read or removed (a hard error
       "stale lock cannot be read"
     );
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test(
   "loadOrCreateSalt: a sharing error while breaking a stale lock is waited out, never a throwaway salt",
   { timeout: 30000 },
-  () => {
+  async () => {
     const nodeFs = require("fs");
     const nodePath = require("path");
     // each branch of the stale-lock break that reads, links or removes the lock
@@ -1491,7 +1492,8 @@ test(
     for (const code of ["EPERM", "EACCES", "EBUSY"]) {
       for (const branch of branches) {
         const label = code + " on " + branch;
-        const dir = saltScratch("salt-transient-");
+        const dir = mkTmp("salt-transient-");
+        let cleanupErrors = [];
         try {
           const file = nodePath.join(dir, "label-salt.bin");
           const lock = file + ".lock";
@@ -1554,8 +1556,9 @@ test(
           assert.equal(removedAfterFailedLink, 0, label + ": the lock was never removed directly");
           assert.deepEqual(nodeFs.readdirSync(dir), ["label-salt.bin"], label + ": nothing left");
         } finally {
-          nodeFs.rmSync(dir, { recursive: true, force: true });
+          cleanupErrors = await runCleanup([() => rmTmp(dir)]);
         }
+        assert.deepEqual(cleanupErrors, []);
       }
     }
   }
@@ -1564,11 +1567,12 @@ test(
 test(
   "loadOrCreateSalt: a sharing error that never clears gives up at the deadline with the unstable note",
   { timeout: 30000 },
-  () => {
+  async () => {
     const nodeFs = require("fs");
     const nodePath = require("path");
     for (const branch of ["lock-read", "link", "unlink-direct"]) {
-      const dir = saltScratch("salt-transient-forever-");
+      const dir = mkTmp("salt-transient-forever-");
+      let cleanupErrors = [];
       try {
         const file = nodePath.join(dir, "label-salt.bin");
         const lock = file + ".lock";
@@ -1630,16 +1634,18 @@ test(
           branch + ": file untouched"
         );
       } finally {
-        nodeFs.rmSync(dir, { recursive: true, force: true });
+        cleanupErrors = await runCleanup([() => rmTmp(dir)]);
       }
+      assert.deepEqual(cleanupErrors, []);
     }
   }
 );
 
-test("loadOrCreateSalt: lock ownership, takeover, future-dated locks and the wait clock", () => {
+test("loadOrCreateSalt: lock ownership, takeover, future-dated locks and the wait clock", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const dir = saltScratch("salt-owner-");
+  const dir = mkTmp("salt-owner-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     const lock = file + ".lock";
@@ -1760,14 +1766,16 @@ test("loadOrCreateSalt: lock ownership, takeover, future-dated locks and the wai
     assert.ok(sleeps >= 1 && sleeps <= 6, "waited about lockWaitMs, sleeps=" + sleeps);
     assert.equal(nodeFs.readFileSync(lock, "utf8"), "busy");
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("loadOrCreateSalt: an empty stale lock never takes down a fresh lock that is still empty", () => {
+test("loadOrCreateSalt: an empty stale lock never takes down a fresh lock that is still empty", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const dir = saltScratch("salt-empty-");
+  const dir = mkTmp("salt-empty-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     const lock = file + ".lock";
@@ -1813,14 +1821,16 @@ test("loadOrCreateSalt: an empty stale lock never takes down a fresh lock that i
       );
     }
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("loadOrCreateSalt: a lock swapped for a different token with the same time is not removed", () => {
+test("loadOrCreateSalt: a lock swapped for a different token with the same time is not removed", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const dir = saltScratch("salt-sametime-");
+  const dir = mkTmp("salt-sametime-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     const lock = file + ".lock";
@@ -1879,14 +1889,16 @@ test("loadOrCreateSalt: a lock swapped for a different token with the same time 
       );
     }
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("loadOrCreateSalt: a failed token write removes the lock, so the next start gets it", () => {
+test("loadOrCreateSalt: a failed token write removes the lock, so the next start gets it", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const dir = saltScratch("salt-tokenfail-");
+  const dir = mkTmp("salt-tokenfail-");
+  let cleanupErrors = [];
   try {
     const file = nodePath.join(dir, "label-salt.bin");
     const lock = file + ".lock";
@@ -1915,14 +1927,15 @@ test("loadOrCreateSalt: a failed token write removes the lock, so the next start
     assert.deepEqual(second.salt, nodeFs.readFileSync(file));
     assert.deepEqual(nodeFs.readdirSync(dir), ["label-salt.bin"], "no lock or temp left");
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test(
   "loadOrCreateSalt: a brief Windows sharing error (EPERM/EBUSY) is waited out, not a throwaway salt",
   { timeout: 30000 },
-  () => {
+  async () => {
     const nodeFs = require("fs");
     const nodePath = require("path");
     const cases = [
@@ -1932,7 +1945,8 @@ test(
       ["read-back", (p, op, n) => op === "read" && n === 3, "EBUSY"]
     ];
     for (const [label, hit, code] of cases) {
-      const dir = saltScratch("salt-transient-");
+      const dir = mkTmp("salt-transient-");
+      let cleanupErrors = [];
       try {
         const file = nodePath.join(dir, "label-salt.bin");
         nodeFs.writeFileSync(file, Buffer.alloc(3, 1)); // corrupt, so the lock path runs
@@ -1964,8 +1978,9 @@ test(
         assert.equal(r.note, undefined, label + ": no throwaway salt");
         assert.deepEqual(r.salt, nodeFs.readFileSync(file), label + ": the salt on disk is used");
       } finally {
-        nodeFs.rmSync(dir, { recursive: true, force: true });
+        cleanupErrors = await runCleanup([() => rmTmp(dir)]);
       }
+      assert.deepEqual(cleanupErrors, []);
     }
   }
 );
@@ -1973,10 +1988,11 @@ test(
 test(
   "loadOrCreateSalt: no hard links plus a brief EPERM on rename is waited out",
   { timeout: 30000 },
-  () => {
+  async () => {
     const nodeFs = require("fs");
     const nodePath = require("path");
-    const dir = saltScratch("salt-nolink-transient-");
+    const dir = mkTmp("salt-nolink-transient-");
+    let cleanupErrors = [];
     try {
       const file = nodePath.join(dir, "label-salt.bin"); // missing, so the link path runs
       let renameThrown = 0;
@@ -2001,8 +2017,9 @@ test(
       assert.equal(r.note, undefined, "no throwaway salt");
       assert.deepEqual(r.salt, nodeFs.readFileSync(file), "the salt on disk is used");
     } finally {
-      nodeFs.rmSync(dir, { recursive: true, force: true });
+      cleanupErrors = await runCleanup([() => rmTmp(dir)]);
     }
+    assert.deepEqual(cleanupErrors, []);
   }
 );
 
@@ -2013,7 +2030,7 @@ test(
     const nodeFs = require("fs");
     const nodePath = require("path");
     const { spawn } = require("child_process");
-    const dir = saltScratch("salt-procs-");
+    const dir = mkTmp("salt-procs-");
     const code = [
       "const S = require(process.argv[1]);",
       "const go = Number(process.argv[3]);",
@@ -2039,6 +2056,7 @@ test(
         p.on("error", reject);
         p.on("close", () => resolve(JSON.parse(out)));
       });
+    let cleanupErrors = [];
     try {
       const file = nodePath.join(dir, "label-salt.bin");
       for (let round = 0; round < 6; round++) {
@@ -2065,8 +2083,9 @@ test(
         assert.deepEqual(nodeFs.readdirSync(dir), ["label-salt.bin"], "no lock or temp left");
       }
     } finally {
-      nodeFs.rmSync(dir, { recursive: true, force: true });
+      cleanupErrors = await runCleanup([() => rmTmp(dir)]);
     }
+    assert.deepEqual(cleanupErrors, []);
   }
 );
 
@@ -2332,9 +2351,8 @@ test("a source that is not running makes zero fs calls, even while others are sc
 test("default fs is the promise API: a real folder is discovered", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const base = nodePath.join(__dirname, "..", "..", ".scratch");
-  nodeFs.mkdirSync(base, { recursive: true });
-  const dir = nodeFs.mkdtempSync(nodePath.join(base, "disc-test-"));
+  const dir = mkTmp("disc-test-");
+  let cleanupErrors = [];
   try {
     const root = nodePath.join(dir, ".claude", "projects");
     nodeFs.mkdirSync(nodePath.join(root, "proj-a"), { recursive: true });
@@ -2355,8 +2373,9 @@ test("default fs is the promise API: a real folder is discovered", async () => {
     });
     assert.ok(missing.notes.some((n) => n.text === "Local: no Claude Code projects"));
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test("makeDiscoverer: concurrent calls share a scan; a result is reused for the ttl", async () => {
@@ -2451,13 +2470,11 @@ test("makeDiscoverer: a timed-out or rejected scan is not reused", async () => {
 
 // ---- hardening items ----
 
-test("loadOrCreateSalt without a usable dir writes nothing, not even into the cwd", () => {
+test("loadOrCreateSalt without a usable dir writes nothing, not even into the cwd", async () => {
   const nodeFs = require("fs");
-  const nodePath = require("path");
-  const base = nodePath.join(__dirname, "..", "..", ".scratch");
-  nodeFs.mkdirSync(base, { recursive: true });
-  const dir = nodeFs.mkdtempSync(nodePath.join(base, "salt-cwd-"));
+  const dir = mkTmp("salt-cwd-");
   const saved = process.cwd();
+  let cleanupErrors = [];
   try {
     process.chdir(dir);
     const salts = [];
@@ -2471,17 +2488,16 @@ test("loadOrCreateSalt without a usable dir writes nothing, not even into the cw
     assert.equal(new Set(salts).size, salts.length, "a fresh random salt each time");
     assert.deepEqual(nodeFs.readdirSync(dir), [], "nothing was written into the cwd");
   } finally {
-    process.chdir(saved);
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => process.chdir(saved), () => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("loadOrCreateSalt: a folder in the salt file's place gives a note and leaves no temp file", () => {
+test("loadOrCreateSalt: a folder in the salt file's place gives a note and leaves no temp file", async () => {
   const nodeFs = require("fs");
   const nodePath = require("path");
-  const base = nodePath.join(__dirname, "..", "..", ".scratch");
-  nodeFs.mkdirSync(base, { recursive: true });
-  const dir = nodeFs.mkdtempSync(nodePath.join(base, "salt-block-"));
+  const dir = mkTmp("salt-block-");
+  let cleanupErrors = [];
   try {
     nodeFs.mkdirSync(nodePath.join(dir, "label-salt.bin"));
     const r = S.loadOrCreateSalt({ dir, fs: nodeFs });
@@ -2489,8 +2505,9 @@ test("loadOrCreateSalt: a folder in the salt file's place gives a note and leave
     assert.deepEqual(r.note, { code: "labels-unstable", text: "Labels change after restart" });
     assert.deepEqual(nodeFs.readdirSync(dir), ["label-salt.bin"], "the temp file was removed");
   } finally {
-    nodeFs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test("wsl.exe: SystemRoot is used only as a clean drive-absolute path, else the default", async () => {
