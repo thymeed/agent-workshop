@@ -21,7 +21,7 @@
   var setUsageSnapshot = bill.setUsageSnapshot;
   var setCalls = bill.setCalls;
   var setSubs = bill.setSubs;
-  var setEffort = bill.setEffort;
+  var effortState = window.WorkshopEffort.create(window.RoleProfiles);
   var presence = window.WorkshopPresence;
   var setLivePresence = presence.setLivePresence;
   var scheduleQuietHealthy = presence.scheduleQuietHealthy;
@@ -1073,7 +1073,8 @@
     setCalls(0);
     setSubs(0);
     advisorLastEl.textContent = "Last advice: none";
-    setEffort(mode === "live" ? "live" : "mixed");
+    effortState.clearLive();
+    paintEffort();
     bill.resetUsage();
     if (insightsPanel && typeof insightsPanel.clearLiveRows === "function") {
       insightsPanel.clearLiveRows();
@@ -1109,6 +1110,17 @@
 
   function clearLiveSeenEvents() {
     liveSeenByProject = {};
+  }
+
+  /** The only code that writes effort to the page: the five cards and the HUD chip. */
+  function paintEffort() {
+    var shown = effortState.view(mode === "demo" ? "demo" : cardNamesOn() ? "claude" : "cursor");
+    if (AgentCards && typeof AgentCards.setEffort === "function") {
+      Object.keys(shown.cards).forEach(function (slot) {
+        AgentCards.setEffort(slot, shown.cards[slot]);
+      });
+    }
+    bill.setEffort(shown.chip);
   }
 
   function applyLiveEvent(ev, opts) {
@@ -1201,6 +1213,8 @@
               : role === "researcher"
                 ? "researcher"
                 : "opus";
+
+    if (effortState.noteRow(ev, cardRole, isReplay)) paintEffort();
 
     var explicit = Array.isArray(ev.active) ? ev.active : null;
     var active = explicit ? explicit.slice() : [cardRole];
@@ -1365,6 +1379,8 @@
     clearTimers();
     if (playing) stopDemo();
     stageDirector.reset();
+    effortState.clearView();
+    paintEffort();
     /* A Live role cut off by the replay is not a finished run: keep it out of today's fastest. */
     setActive([], { skipTiming: true });
     setStatus("opus", '<span class="live">Replay · idle</span>');
@@ -1415,6 +1431,7 @@
     /* From here until the guard ends the replay (its release dep), today's counters and role
        clocks are frozen. Set last, so a capture that throws freezes nothing. */
     if (AgentCards && typeof AgentCards.setReplaying === "function") AgentCards.setReplaying(true);
+    effortState.beginReplay();
     return snap;
   }
 
@@ -1463,6 +1480,8 @@
       release: function () {
         if (AgentCards && typeof AgentCards.setReplaying === "function")
           AgentCards.setReplaying(false);
+        effortState.endReplay();
+        paintEffort();
         replayStartMs = null;
         renderSessionChip();
       },
@@ -1756,6 +1775,11 @@
       ) {
         window.RoleProfiles.setSeen(body.seen);
       }
+      if (body && body.efforts) {
+        effortState.setLive(body.efforts);
+        effortState.setActed(body.acted);
+        paintEffort();
+      }
     }
 
     function onErr(msg) {
@@ -1899,6 +1923,7 @@
     renderSessionChip();
     syncClaudeDay();
     window.RoleProfiles.apply(window.RoleProfiles.profileFor(mode, view.currentSource()));
+    paintEffort();
     if (bill && typeof bill.syncLabels === "function") bill.syncLabels();
     // same moments (mode or source shown): the Insights honesty line names the source's router
     if (insightsPanel && typeof insightsPanel.setClaudeCodeSource === "function") {
@@ -1988,8 +2013,12 @@
     setStatus: setStatus,
     setCalls: setCalls,
     setSubs: setSubs,
-    setEffort: setEffort,
-    setUsageSnapshot: setUsageSnapshot,
+    /* Each Demo step names its acting agent here, so the effort chip follows it. */
+    setUsageSnapshot: function (usage, actingRole) {
+      setUsageSnapshot(usage, actingRole);
+      effortState.noteActor(actingRole);
+      paintEffort();
+    },
     triggerShipCelebration: triggerShipCelebration,
     animateRoute: animateRoute,
     prefersReducedMotion: prefersReducedMotion,

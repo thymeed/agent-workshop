@@ -20,6 +20,7 @@ process.env.CURSOR_EVENT_LOG_DIR = EVENT_DIR;
 
 const I = require("../../lib/claude-code-ingest");
 const P = require("../../lib/claude-code-parse");
+const W = require("../../lib/claude-code-wire");
 const T = require("../../lib/transcript-tail");
 const { buildForbidden } = require("../helpers/privacy-patterns");
 
@@ -2212,4 +2213,55 @@ test("#49 /clear: a header-only newer file reached through a link is not taken e
   }
   ing.poll();
   assert.equal(ing.stats().sessions, 1, "a link is never a session, header-only or not");
+});
+
+/**
+ * A parent and two worker files: an older one that needs more than one capped read, on
+ * sonnet at "high", and a newer short one on haiku at "medium". Drained.
+ */
+function drainTwoWorkers() {
+  const dir = newProject();
+  fs.writeFileSync(path.join(dir, "s1.jsonl"), parentLines()[0] + "\n");
+  const sub = path.join(dir, "s1", "subagents");
+  fs.mkdirSync(sub, { recursive: true });
+  const write = (id, model, effort, timestamp, pad, count) => {
+    const line = JSON.stringify({
+      type: "assistant",
+      isSidechain: true,
+      agentId: id,
+      sessionId: "s1",
+      timestamp,
+      effort,
+      message: {
+        id: "m-" + id,
+        model,
+        role: "assistant",
+        content: [{ type: "text", text: "x".repeat(pad) }]
+      }
+    });
+    fs.writeFileSync(path.join(sub, "agent-" + id + ".jsonl"), (line + "\n").repeat(count));
+    fs.writeFileSync(path.join(sub, "agent-" + id + ".meta.json"), '{"agentType":"worker"}');
+  };
+  write("old", "claude-sonnet-5-5", "high", "2026-01-01T04:39:00.000Z", 100 * 1024, 4); // more than one capped read
+  write("new", "claude-haiku-5-5", "medium", "2026-01-01T04:42:00.000Z", 1, 1);
+  const ing = I.createClaudeCodeIngest({ projectDir: dir });
+  return { ing, rows: drain(ing) };
+}
+
+test("effort time: an older worker file finished later does not replace the newer level", () => {
+  const { ing, rows } = drainTwoWorkers();
+  assert.equal(rows[rows.length - 1].effort, "high", "the older file is finished last");
+  const models = ing.models();
+  assert.equal(models.effort.worker, "medium");
+  assert.deepEqual(Object.keys(models), ["own", "declared", "seen", "effort"]);
+});
+
+test("model time: an older worker file finished later does not replace the newer model", () => {
+  const { ing } = drainTwoWorkers();
+  assert.equal(ing.models().own.worker, "claude-haiku-5-5");
+});
+
+test("model time: the Worker slot's model is the newer file's", () => {
+  const { ing } = drainTwoWorkers();
+  assert.equal(W.resolveSlotModels(ing.models()).worker, "claude-haiku-5-5");
 });

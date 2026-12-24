@@ -272,8 +272,11 @@ async function main() {
     if (!same(ccSub, ["researcher", "reviewer"]))
       errors.push("Claude Code Bill: " + ccSub.join(","));
     await page.click("#sourceCursor", { force: true });
+    /* The name changes before the switch is over, and a click during a switch is ignored. */
     await page.waitForFunction(
-      () => document.getElementById("hudSourceValue").textContent === "Cursor",
+      () =>
+        document.getElementById("hudSourceValue").textContent === "Cursor" &&
+        !document.getElementById("sourceClaude").hasAttribute("aria-disabled"),
       null,
       { timeout: 20000 }
     );

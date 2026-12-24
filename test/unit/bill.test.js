@@ -234,12 +234,21 @@ test("setCalls and setSubs update state and their elements", () => {
   assert.equal(t.deps.hud.subs.textContent, "2");
 });
 
-test("setEffort labels the HUD and defaults to mixed", () => {
+test("setEffort writes the chip view's text and tooltip and defaults to a dash", () => {
   const t = load();
-  t.mod.setEffort("high");
+  const chip = makeEl();
+  t.deps.hud.effort.parentElement = chip;
+  t.mod.setEffort({ text: "high", tip: "Lead effort · high", detail: "Recorded." });
   assert.equal(t.deps.hud.effort.textContent, "high");
-  t.mod.setEffort("");
-  assert.equal(t.deps.hud.effort.textContent, "mixed");
+  assert.deepEqual(chip.attrs, {
+    "data-tip": "Lead effort · high",
+    "data-tip-detail": "Recorded."
+  });
+  for (const none of [undefined, null, {}, { text: "" }, "mixed"]) {
+    t.deps.hud.effort.textContent = "stale";
+    t.mod.setEffort(none);
+    assert.equal(t.deps.hud.effort.textContent, "–", JSON.stringify(none));
+  }
 });
 
 test("demo daily tokens accrue from the usage delta, not the absolute total", () => {

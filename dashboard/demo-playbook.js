@@ -14,7 +14,6 @@
   var prefersReducedMotion;
   var setActive;
   var setCalls;
-  var setEffort;
   var setPlaying;
   var setStatus;
   var setSubs;
@@ -31,7 +30,6 @@
     prefersReducedMotion = d.prefersReducedMotion;
     setActive = d.setActive;
     setCalls = d.setCalls;
-    setEffort = d.setEffort;
     setPlaying = d.setPlaying;
     setStatus = d.setStatus;
     setSubs = d.setSubs;
@@ -59,7 +57,6 @@
         },
         "opus"
       );
-      setEffort("high");
     },
     function () {
       setActive(["opus", "advisor"]);
@@ -311,7 +308,6 @@
         "parent",
         "reviewed · shipped · Session Bill shows multi-model savings vs all-Opus"
       );
-      setEffort("done");
       triggerShipCelebration(["opus", "worker", "explorer", "researcher"], ROLE_LABEL.opus);
       setPlaying(false);
       demoBtn.textContent = "Play";

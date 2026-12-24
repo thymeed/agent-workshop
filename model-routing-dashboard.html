@@ -655,8 +655,8 @@
               <span
                 class="hud-chip"
                 data-tip="Effort"
-                data-tip-detail="How hard the session is leaning · from demo narrative or live"
-                >effort <strong id="hudEffort">mixed</strong></span
+                data-tip-detail="The effort of the agent that acted last"
+                >effort <strong id="hudEffort">–</strong></span
               >
               <span
                 class="hud-chip source-chip"
@@ -688,12 +688,16 @@
                   <div class="card-role">Main session</div>
                 </div>
                 <div class="badge-row">
-                  <div class="effort" title="Effort: high">
+                  <div
+                    class="effort"
+                    data-tip="Opus effort · high"
+                    data-tip-detail="A sample level for Opus in the Demo, not a measurement."
+                  >
                     <span>Effort</span>
                     <span class="effort-bars" data-level="high" aria-hidden="true">
                       <span></span><span></span><span></span><span></span><span></span><span></span>
                     </span>
-                    <span>high</span>
+                    <span class="effort-word">high</span>
                   </div>
                 </div>
               </div>
@@ -712,12 +716,16 @@
                   <div class="card-role">Advisor</div>
                 </div>
                 <div class="badge-row">
-                  <div class="effort" title="Effort: high">
+                  <div
+                    class="effort"
+                    data-tip="Fable effort · high"
+                    data-tip-detail="A sample level for Fable in the Demo, not a measurement."
+                  >
                     <span>Effort</span>
                     <span class="effort-bars" data-level="high" aria-hidden="true">
                       <span></span><span></span><span></span><span></span><span></span><span></span>
                     </span>
-                    <span>high</span>
+                    <span class="effort-word">high</span>
                   </div>
                 </div>
               </div>
@@ -743,11 +751,15 @@
                   <div class="card-role">Sonnet · edits</div>
                 </div>
                 <div class="badge-row">
-                  <div class="effort" title="Effort: medium">
+                  <div
+                    class="effort"
+                    data-tip="Sonnet effort · medium"
+                    data-tip-detail="A sample level for Sonnet in the Demo, not a measurement."
+                  >
                     <span class="effort-bars" data-level="medium" aria-hidden="true">
                       <span></span><span></span><span></span><span></span><span></span><span></span>
                     </span>
-                    <span>med</span>
+                    <span class="effort-word">medium</span>
                   </div>
                 </div>
               </div>
@@ -770,11 +782,15 @@
                     data-tip-detail="Read-only explore. No edits from this station."
                     >scout</span
                   >
-                  <div class="effort" title="Effort: low">
+                  <div
+                    class="effort"
+                    data-tip="Explore effort · low"
+                    data-tip-detail="A sample level for Explore in the Demo, not a measurement."
+                  >
                     <span class="effort-bars" data-level="low" aria-hidden="true">
                       <span></span><span></span><span></span><span></span><span></span><span></span>
                     </span>
-                    <span>low</span>
+                    <span class="effort-word">low</span>
                   </div>
                 </div>
               </div>
@@ -797,11 +813,15 @@
                     data-tip-detail="Read-only research. No edits from this station."
                     >scout</span
                   >
-                  <div class="effort" title="Effort: low">
+                  <div
+                    class="effort"
+                    data-tip="Research effort · low"
+                    data-tip-detail="A sample level for Research in the Demo, not a measurement."
+                  >
                     <span class="effort-bars" data-level="low" aria-hidden="true">
                       <span></span><span></span><span></span><span></span><span></span><span></span>
                     </span>
-                    <span>low</span>
+                    <span class="effort-word">low</span>
                   </div>
                 </div>
               </div>
@@ -1107,9 +1127,9 @@
     <script src="dashboard/bill-math.js"></script>
     <script src="dashboard/bill.js"></script>
     <script src="dashboard/demo-playbook.js"></script>
-    <script src="dashboard/demo-playbook.js"></script>
     <script src="dashboard/activity.js"></script>
     <script src="dashboard/session-chip.js"></script>
+    <script src="dashboard/effort.js"></script>
     <script src="dashboard/view-mode.js"></script>
     <script src="dashboard/projects.js"></script>
     <script src="dashboard/source-switch.js"></script>

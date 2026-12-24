@@ -84,6 +84,15 @@ test("transcriptTimestamp skips junk and falls back to now", () => {
   }
 });
 
+test("recordedTimestamp skips a candidate that is not a string or a number, without a throw", () => {
+  for (const bad of [{}, { toString: 1 }, [], [STAMP], true]) {
+    const label = JSON.stringify(bad);
+    assert.equal(parse.recordedTimestamp({ timestamp: bad }), "", label);
+    assert.equal(parse.recordedTimestamp({ timestamp: bad, ts: STAMP }), STAMP, label);
+    assert.equal(parse.recordedTimestamp({ message: { timestamp: bad } }), "", label);
+  }
+});
+
 test("mapSubagentType maps every known Task type", () => {
   const known = {
     advisor: "advisor",
