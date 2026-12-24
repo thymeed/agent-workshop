@@ -153,6 +153,120 @@ function firstSession() {
 const efforts = (opus) => ({ opus, advisor: "", worker: "", explorer: "", researcher: "" });
 const helloLine = (text) => /event: hello\ndata: (.*)\n/.exec(text)[1];
 
+const ACT_HOME = path.join(SCRATCH, "act-home");
+const T0 = Date.parse("2026-02-01T10:00:00.000Z");
+
+/** The line with its own time (T0 + sec), or with none when sec is null. */
+function timed(line, sec, extra) {
+  const o = { ...JSON.parse(line), ...extra };
+  if (sec === null) delete o.timestamp;
+  else o.timestamp = new Date(T0 + sec * 1000).toISOString();
+  return JSON.stringify(o);
+}
+
+/** A session whose one worker has `reads` rows at childSec; the Lead's rows are at leadSec. */
+function actedSession(dir, name, leadSec, childSec, reads) {
+  const agentId = name + "agent";
+  const file = path.join(dir, name + ".jsonl");
+  fs.mkdirSync(path.join(dir, name, "subagents"), { recursive: true });
+  const read = (id) => L.assistant([L.toolUse(id, "Read", { file_path: "a.txt" })]);
+  const side = { isSidechain: true, agentId };
+  const child = path.join(dir, name, "subagents", "agent-" + agentId + ".jsonl");
+  const rows = [];
+  for (let i = 0; i < reads; i++) rows.push(timed(read(name + "c" + i), childSec, side));
+  fs.writeFileSync(child, rows.join("\n") + "\n");
+  fs.writeFileSync(
+    child.replace(/jsonl$/, "meta.json"),
+    JSON.stringify({ agentType: "worker", toolUseId: "toolu_" + name })
+  );
+  fs.writeFileSync(
+    file,
+    [
+      timed(JSON.stringify({ type: "user", cwd: "/srv/" + path.basename(dir) }), leadSec),
+      timed(L.assistant([L.agentCall("toolu_" + name, "worker", "sonnet")]), leadSec),
+      timed(L.agentResult("toolu_" + name, agentId), leadSec),
+      timed(read(name + "p"), leadSec)
+    ].join("\n") + "\n"
+  );
+  return file;
+}
+
+/** The hello a stream gets when it connects now. */
+async function helloNow(port) {
+  const stream = openStream(port);
+  await waitFor(() => /event: hello\ndata: .*\n/.test(stream.text()), "a hello");
+  const body = JSON.parse(helloLine(stream.text()));
+  stream.close();
+  return body;
+}
+
+/** hello.acted: who acted last by time, whatever order the files were read in. */
+async function actedChecks(startBridge, stopBridge) {
+  const dir = path.join(ACT_HOME, ".claude", "projects", "proj-acted");
+  const quiet = path.join(ACT_HOME, ".claude", "projects", "proj-quiet");
+  fs.mkdirSync(quiet, { recursive: true });
+  const quietFile = path.join(quiet, "quiet.jsonl");
+  fs.writeFileSync(quietFile, JSON.stringify({ type: "user", cwd: "/srv/proj-quiet" }) + "\n");
+  const stamp = (file, offset) => {
+    const t = new Date(Date.now() + offset * 1000);
+    fs.utimesSync(file, t, t);
+  };
+  stamp(quietFile, -3600);
+  // the Lead's newest row is read first, then more child rows than the event ring holds
+  stamp(actedSession(dir, "aaa", 100, 50, 450), -600);
+  const port = await getFreePort();
+  await startBridge({
+    port,
+    quiet: true,
+    projectsRoot: CURSOR_ROOT,
+    eventLogDir: LOG_DIR,
+    reuseExisting: false,
+    claudeCode: { platform: "linux", homedir: ACT_HOME }
+  });
+  const caughtUp = (name, n) =>
+    waitFor(
+      async () =>
+        (await events(port)).filter((e) => e.activity && e.agentId === name + "agent").length >= n,
+      "the child rows of " + name
+    );
+  await caughtUp("aaa", 390);
+  assert.ok(!(await events(port)).some((e) => e.activity && !e.agentId), "the Lead's row is gone");
+  assert.deepStrictEqual((await helloNow(port)).acted, { slot: "opus", at: T0 + 100000 });
+
+  // a newer session: untimed Lead lines, then older timed worker lines
+  stamp(actedSession(dir, "bbb", null, 10, 3), 60);
+  await caughtUp("bbb", 3);
+  assert.deepStrictEqual((await helloNow(port)).acted, { slot: "worker", at: T0 + 10000 });
+
+  // a newer session in which nobody acted: nothing carries over
+  const empty = path.join(dir, "ccc.jsonl");
+  fs.writeFileSync(empty, JSON.stringify({ type: "user", cwd: "/srv/proj-acted" }) + "\n");
+  stamp(empty, 120);
+  await waitFor(
+    async () => (await get(port, "/api/status")).json.ingest.sessions === 3,
+    "the empty session"
+  );
+  assert.strictEqual((await helloNow(port)).acted, null, "a new session keeps who acted");
+
+  // a project switch forgets it too
+  const list = (await get(port, "/api/projects")).json.projects;
+  const select = async (label) =>
+    post(port, "/api/select", { id: list.find((p) => p.label === label).id });
+  actedSession(dir, "ddd", 100, 50, 1);
+  stamp(path.join(dir, "ddd.jsonl"), 180);
+  await caughtUp("ddd", 1);
+  assert.strictEqual((await helloNow(port)).acted.slot, "opus");
+  assert.strictEqual((await select("proj-quiet")).status, 200);
+  assert.strictEqual((await helloNow(port)).acted, null, "a project switch keeps who acted");
+
+  // so does a source switch, and Cursor's hello has no such key
+  assert.strictEqual((await select("proj-acted")).status, 200);
+  await caughtUp("ddd", 1);
+  assert.strictEqual((await post(port, "/api/source", { source: "cursor" })).status, 200);
+  assert.ok(!("acted" in (await helloNow(port))), "no acted key on Cursor");
+  await stopBridge();
+}
+
 // reported as they happen; any of them fails the run at the end of main()
 const cleanupErrors = [];
 
@@ -494,6 +608,10 @@ async function main() {
       assert.deepStrictEqual(body.models, {}, label + " keeps the old models");
       assert.deepStrictEqual(body.seen, {}, label + " keeps the old seen");
     }
+    assert.strictEqual(helloR.acted, null, "a restart keeps who acted");
+
+    await stopBridge();
+    await actedChecks(startBridge, stopBridge);
 
     // ---- every body and chunk ----
     seen.push({ label: "SSE", text: claudeSse });

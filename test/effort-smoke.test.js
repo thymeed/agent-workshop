@@ -51,9 +51,11 @@ const childFile = (session, agentId) =>
 
 /**
  * A session with one finished subagent per entry of `children` ([agentType, effort]) and
- * `reads` Lead rows without an effort after the first one, which carries `lead`.
+ * `reads` Lead rows without an effort after the first one, which carries `lead`. With `busy`,
+ * the first child also has that many rows and the Lead acts after them: the newest row is then
+ * the Lead's, while the last one read is a child's.
  */
-function plant(name, startMs, lead, children, reads) {
+function plant(name, startMs, lead, children, reads, busy = 0) {
   let t = startMs;
   const at = (line, extra) => stamped(line, (t += 100), extra);
   const read = (i, opts) =>
@@ -73,7 +75,11 @@ function plant(name, startMs, lead, children, reads) {
     const side = { isSidechain: true, agentId };
     append(file, [
       at(L.userTurn("child"), side),
-      at(L.assistant([{ type: "text", text: "x" }], { effort }), side)
+      at(L.assistant([{ type: "text", text: "x" }], { effort }), side),
+      ...Array.from({ length: i ? 0 : busy }, (_x, n) => {
+        const call = L.toolUse(`toolu_${name}_c${n}`, "Read", { file_path: "a.txt" });
+        return at(L.assistant([call]), side);
+      })
     ]);
     fs.writeFileSync(
       file.replace(/jsonl$/, "meta.json"),
@@ -84,6 +90,7 @@ function plant(name, startMs, lead, children, reads) {
   children.forEach((_child, i) =>
     lines.push(at(L.notification(`toolu_${name}_${i}`, name + "a" + i, "completed")))
   );
+  if (busy) lines.push(read("last"));
   const file = path.join(PROJECT, name + ".jsonl");
   fs.mkdirSync(PROJECT, { recursive: true });
   fs.writeFileSync(file, lines.join("\n") + "\n");
@@ -127,6 +134,7 @@ async function main() {
       ["worker", "low"],
       ["researcher", LONG]
     ],
+    45,
     45
   );
   fs.mkdirSync(LOG_DIR, { recursive: true });
@@ -262,7 +270,8 @@ async function main() {
     // ---- a. Live connect: hello supplies the Lead's effort, the planner has none ----
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded", timeout: WAIT });
     const rows = (await api("/api/events")).events;
-    const acted = rows.filter((e) => e.source !== "bridge" && e.actor !== "none").pop();
+    const acting = rows.filter((e) => e.source !== "bridge" && e.actor !== "none");
+    const acted = acting.reduce((a, b) => (Date.parse(b.iso) >= Date.parse(a.iso) ? b : a));
     if (rows.slice(-40).some((e) => e.effort === "xhigh"))
       errors.push("setup: the Lead's effort is still in the connect backlog");
     const roleWord = { parent: "xhigh", worker: "low", researcher: LONG, explorer: LONG };
@@ -275,6 +284,42 @@ async function main() {
     tips("connect (known)", { cards: { opus: first.cards.opus }, chip: first.chip }, /newest/);
     if (!/No effort recorded yet/.test(first.cards.advisor.detail))
       errors.push("planner tooltip: " + first.cards.advisor.detail);
+
+    /* One evaluate, restored before it returns: no repaint can run in between. */
+    const painted = await page.evaluate((slots) => {
+      const out = {};
+      for (const slot of slots) {
+        const bars = document.querySelector("#card-" + slot + " .effort-bars");
+        const was = bars.getAttribute("data-level");
+        out[slot] = {};
+        for (const level of ["low", "medium", "high", "xhigh", "max"]) {
+          bars.setAttribute("data-level", level);
+          out[slot][level] = [...bars.querySelectorAll("span")].map(
+            (b) => getComputedStyle(b).backgroundColor
+          );
+        }
+        if (was === null) bars.removeAttribute("data-level");
+        else bars.setAttribute("data-level", was);
+      }
+      return out;
+    }, SLOTS);
+    /* Lit from the left, cool to hot, the same on every card. */
+    const LEVELS = {
+      low: [1, "rgb(79, 107, 255)"],
+      medium: [3, "rgb(20, 232, 166)"],
+      high: [4, "rgb(255, 225, 26)"],
+      xhigh: [5, "rgb(255, 106, 19)"],
+      max: [6, "rgb(255, 31, 75)"]
+    };
+    for (const [level, [count, color]] of Object.entries(LEVELS)) {
+      const want = Array.from({ length: 6 }, (_, i) =>
+        i < count ? color : "rgba(255, 255, 255, 0.08)"
+      );
+      for (const s of SLOTS) {
+        if (painted[s][level].join() !== want.join())
+          errors.push(`bar colors: ${s} ${level} is ${painted[s][level].join(" / ")}`);
+      }
+    }
 
     // a row's own effort is not a Live source: the bridge's map stays
     await page.evaluate(() =>

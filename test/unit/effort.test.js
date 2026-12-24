@@ -5,6 +5,9 @@
 "use strict";
 
 const fs = require("node:fs");
+const { actedAfter, eventFromRow } = require("../../lib/claude-code-wire");
+const Parser = require("../../lib/claude-code-parse");
+const L = require("../helpers/claude-lines");
 const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
@@ -311,14 +314,175 @@ test("the stylesheet lights bars for the five known words only", () => {
   const css = read("dashboard", "styles.css");
   const levels = [...css.matchAll(/\.effort-bars\[data-level="(\w+)"\]/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(levels)].sort(), ["high", "low", "max", "medium", "xhigh"]);
-  for (const [who, colour] of [
-    ["", "--opus"],
-    [".card.role-advisor ", "--advisor"]
+});
+
+const iso = (min) => `2026-01-01T00:${String(min).padStart(2, "0")}:00.000Z`;
+/** The Lead at "high", the Worker at "low": the chip's word says who acted. */
+function actorStore() {
+  const t = load();
+  t.e.setLive({ opus: "high", worker: "low" });
+  const note = (slot, at, replayed) =>
+    t.e.noteRow(
+      { actor: slot === "opus" ? "parent" : undefined, iso: at },
+      slot,
+      Boolean(replayed)
+    );
+  return { t, note, chip: () => t.view().chip.text };
+}
+
+test("actor time: an older child row does not take the chip from a newer parent row", () => {
+  const { note, chip } = actorStore();
+  note("opus", iso(10));
+  assert.equal(note("worker", iso(5), true), false);
+  assert.equal(chip(), "high");
+  note("worker", iso(11));
+  assert.equal(chip(), "low");
+});
+
+test("actor time: a later row of the same actor moves the remembered time", () => {
+  const { note, chip } = actorStore();
+  note("opus", iso(1));
+  note("opus", iso(10));
+  note("worker", iso(5));
+  assert.equal(chip(), "high");
+});
+
+test("actor time: on equal times the later-applied row wins", () => {
+  const { note, chip } = actorStore();
+  note("opus", iso(10));
+  note("worker", iso(10));
+  assert.equal(chip(), "low");
+});
+
+/* [name, times applied in turn (null: untimed), index of the one that must stand] */
+const ORDER = [
+  ["untimed after nothing", [null], 0],
+  ["untimed after untimed wins", [null, null], 1],
+  ["untimed after timed is ignored", [10, null], 0],
+  ["timed after untimed wins", [null, 1], 1],
+  ["equal times: the later one wins", [10, 10], 1],
+  ["an older time never wins", [10, 5], 0]
+];
+const WHO = ["opus", "worker"];
+
+test("actor time: page and bridge apply the same order rule to timed and untimed rows", () => {
+  for (const [name, times, stands] of ORDER) {
+    const { t, chip } = actorStore();
+    let acted = null;
+    times.forEach((sec, i) => {
+      /* An untimed row carries a now-like iso, newer than every timed one. */
+      const row = sec === null ? { iso: iso(59), untimed: true } : { iso: iso(sec) };
+      const actor = i === 0 ? "parent" : undefined;
+      t.e.noteRow({ ...row, actor }, WHO[i], false);
+      acted = actedAfter(acted, { ...row, actor, role: WHO[i] });
+    });
+    assert.equal(chip(), stands ? "low" : "high", name);
+    assert.equal(acted.slot, WHO[stands], name);
+    assert.equal(acted.at, times[stands] === null ? null : Date.parse(iso(times[stands])), name);
+  }
+});
+
+test("actor time: a row with a missing or bad iso counts as untimed on page and bridge", () => {
+  for (const bad of [undefined, "", "not a time"]) {
+    const { note, chip } = actorStore();
+    note("opus", iso(10));
+    note("worker", bad);
+    assert.equal(chip(), "high", String(bad));
+    const acted = actedAfter({ slot: "opus", at: 1 }, { role: "worker", iso: bad });
+    assert.deepEqual(acted, { slot: "opus", at: 1 }, String(bad));
+  }
+});
+
+test("actedAfter: none and bridge events never count, parent is opus, unknown roles are ignored", () => {
+  const prev = { slot: "worker", at: 1 };
+  for (const ev of [
+    { actor: "none", role: "parent" },
+    { source: "bridge", role: "parent" },
+    { role: "__proto__" }
   ]) {
-    const rule =
-      `\n${who}.effort-bars[data-level="high"] span:nth-child(-n + 4),\n` +
-      `${who}.effort-bars[data-level="xhigh"] span:nth-child(-n + 5),\n` +
-      `${who}.effort-bars[data-level="max"] span {\n  background: var(${colour});\n}`;
-    assert.ok(css.replace(/\r\n/g, "\n").includes(rule), "the high, xhigh and max rule " + colour);
+    assert.equal(actedAfter(prev, { ...ev, iso: iso(10) }), prev, JSON.stringify(ev));
+  }
+  for (const ev of [{ actor: "parent", role: "worker" }, { role: "parent" }]) {
+    assert.equal(actedAfter(prev, { ...ev, iso: iso(10) }).slot, "opus", JSON.stringify(ev));
+  }
+});
+
+test("setActed: a valid value moves the chip by time, a bad one is ignored", () => {
+  const { t, note, chip } = actorStore();
+  note("opus", iso(10));
+  const later = Date.parse(iso(20));
+  for (const bad of [
+    undefined,
+    null,
+    [],
+    "worker",
+    { slot: "nobody", at: later },
+    { slot: "__proto__", at: later },
+    { slot: "worker" },
+    { slot: "worker", at: NaN },
+    { slot: "worker", at: Infinity },
+    { slot: "worker", at: String(later) }
+  ]) {
+    t.e.setActed(bad);
+    assert.equal(chip(), "high", JSON.stringify(bad));
+  }
+  t.e.setActed({ slot: "worker", at: null });
+  assert.equal(chip(), "high", "untimed after timed");
+  t.e.setActed({ slot: "worker", at: later });
+  assert.equal(chip(), "low");
+  note("opus", iso(19));
+  assert.equal(chip(), "low", "the time from setActed is remembered");
+});
+
+test("setActed during a replay changes only the Live values shown after it ends", () => {
+  const { t, chip } = actorStore();
+  t.e.beginReplay();
+  t.e.noteRow({ effort: "max", actor: "parent", iso: iso(1) }, "opus", true);
+  t.e.setActed({ slot: "worker", at: Date.parse(iso(2)) });
+  assert.equal(chip(), "max");
+  t.e.endReplay();
+  assert.equal(chip(), "low");
+});
+
+test("actor time: the replay store still follows an older row", () => {
+  const { t, chip } = actorStore();
+  t.e.beginReplay();
+  t.e.noteRow({ effort: "max", actor: "parent", iso: iso(10) }, "opus", true);
+  t.e.noteRow({ effort: "medium", iso: iso(5) }, "worker", true);
+  assert.equal(chip(), "medium");
+});
+
+test("actor time: clearView, clearLive and noteActor forget the remembered time", () => {
+  for (const clear of ["clearView", "clearLive", "noteActor"]) {
+    const { t, note, chip } = actorStore();
+    note("opus", iso(10));
+    if (clear === "noteActor") t.e.noteActor("opus");
+    else t.e[clear]();
+    if (clear === "clearLive") t.e.setLive({ opus: "high", worker: "low" });
+    note("worker", iso(5));
+    assert.equal(chip(), "low", clear);
+  }
+});
+
+test("parser and wire: only a row without a usable time of its own is marked untimed", () => {
+  const read = L.assistant([L.toolUse("toolu_u", "Read", { file_path: "a.txt" })]);
+  const events = (timestamp) =>
+    Parser.parseLine({ ...JSON.parse(read), timestamp }, Parser.createState()).map(eventFromRow);
+  for (const [timestamp, untimed] of [
+    ["2026-01-01T00:00:00.000Z", false],
+    [undefined, true],
+    ["not a time", true]
+  ]) {
+    const rows = events(timestamp);
+    assert.ok(rows.length, "rows for " + timestamp);
+    for (const ev of rows) assert.equal(ev.untimed, untimed || undefined, String(timestamp));
+  }
+  const ts = "2026-01-01T00:00:00.000Z";
+  assert.equal(eventFromRow({ ts, untimed: true }).untimed, true);
+  for (const row of [{ ts, untimed: "yes" }, { ts }]) {
+    assert.ok(!("untimed" in eventFromRow(row)), JSON.stringify(row));
+  }
+  for (const row of [{}, { ts: "not a time" }]) {
+    assert.equal(eventFromRow(row).untimed, true, JSON.stringify(row));
   }
 });

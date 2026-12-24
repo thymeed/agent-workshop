@@ -11,6 +11,11 @@
   --sonnet: #3ecfff;
   --haiku: #b8f000;
   --advisor: #f5a524;
+  --effort-low: #4f6bff;
+  --effort-medium: #14e8a6;
+  --effort-high: #ffe11a;
+  --effort-xhigh: #ff6a13;
+  --effort-max: #ff1f4b;
   --fail: #ff6b6b;
   --pass: #7dff9a;
   --radius: 12px;
@@ -1469,21 +1474,20 @@ h1.headline em {
   background: rgba(255, 255, 255, 0.08);
 }
 
-.effort-bars[data-level="high"] span:nth-child(-n + 4),
-.effort-bars[data-level="xhigh"] span:nth-child(-n + 5),
-.effort-bars[data-level="max"] span {
-  background: var(--opus);
-}
-.card.role-advisor .effort-bars[data-level="high"] span:nth-child(-n + 4),
-.card.role-advisor .effort-bars[data-level="xhigh"] span:nth-child(-n + 5),
-.card.role-advisor .effort-bars[data-level="max"] span {
-  background: var(--advisor);
+.effort-bars[data-level="low"] span:nth-child(-n + 1) {
+  background: var(--effort-low);
 }
 .effort-bars[data-level="medium"] span:nth-child(-n + 3) {
-  background: var(--sonnet);
+  background: var(--effort-medium);
 }
-.effort-bars[data-level="low"] span:nth-child(-n + 1) {
-  background: var(--haiku);
+.effort-bars[data-level="high"] span:nth-child(-n + 4) {
+  background: var(--effort-high);
+}
+.effort-bars[data-level="xhigh"] span:nth-child(-n + 5) {
+  background: var(--effort-xhigh);
+}
+.effort-bars[data-level="max"] span {
+  background: var(--effort-max);
 }
 
 .readonly-pill {

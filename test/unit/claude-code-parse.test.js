@@ -1793,3 +1793,117 @@ test("#67: an isMeta line with only the opening caveat tag is still a turn row",
   assert.equal(turns.length, 1);
   assert.deepEqual(turns[0].active, ["opus"]);
 });
+
+const at = (min) => `2026-01-01T00:${String(min).padStart(2, "0")}:00.000Z`;
+/** Parse [effort, timestamp] lines in order and return the parent's level. */
+function newestEffort(pairs) {
+  const state = P.createState();
+  for (const [effort, timestamp] of pairs) {
+    P.parseLine(effortLine(effort, text, { timestamp }), state);
+  }
+  return state.roleModels.effort.parent;
+}
+
+const SONNET = "claude-sonnet-5-5";
+const HAIKU = "claude-haiku-5-5";
+const modelLine = (model, timestamp, extra) =>
+  asst("m", model, u(1, 1), text, { timestamp, ...extra });
+/** Parse [model, timestamp] lines in order and return the parent's model. */
+function newestModel(pairs) {
+  const state = P.createState();
+  for (const [model, timestamp] of pairs) P.parseLine(modelLine(model, timestamp), state);
+  return state.roleModels.own.parent;
+}
+
+/* [name, the two lines' timestamps (one entry: one line only), index of the line that must stand] */
+const NEWEST = [
+  ["an older line read later does not replace a newer one", [at(42), at(39)], 0],
+  ["a newer line read later wins", [at(1), at(2)], 1],
+  ["on equal timestamps the later-read line wins", [at(1), at(1)], 1]
+];
+for (const bad of [undefined, null, "", "not a time", {}]) {
+  const label = JSON.stringify(bad);
+  NEWEST.push(
+    ["one untimed line counts " + label, [bad], 0],
+    ["untimed after untimed wins " + label, [bad, bad], 1],
+    ["timed after untimed wins " + label, [bad, at(1)], 1],
+    ["untimed after timed is ignored " + label, [at(1), bad], 0]
+  );
+}
+
+test("effort and model time: the newest line stands, an untimed one only until a timed one", () => {
+  /* Also a lower level and a model switch: the values are not ranked. */
+  const fields = [
+    [newestEffort, "high", "low"],
+    [newestModel, OPUS, SONNET]
+  ];
+  for (const [newest, ...values] of fields) {
+    for (const [name, times, stands] of NEWEST) {
+      const pairs = times.map((time, i) => [values[i], time]);
+      assert.equal(newest(pairs), values[stands], values[0] + ": " + name);
+    }
+  }
+});
+
+test("effort time: a far-future line does not throw and keeps its level over a line read later", () => {
+  const far = "+275760-09-13T00:00:00.000Z";
+  assert.equal(
+    newestEffort([
+      ["max", far],
+      ["low", at(1)]
+    ]),
+    "max"
+  );
+  assert.equal(
+    newestEffort([
+      ["low", at(1)],
+      ["max", far]
+    ]),
+    "max"
+  );
+  /* Past the last date there is: not a time at all. */
+  assert.equal(
+    newestEffort([
+      ["low", at(1)],
+      ["max", "+999999-01-01T00:00:00Z"]
+    ]),
+    "low"
+  );
+});
+
+test("effort time: each role keeps its own newest, and a new state starts clean", () => {
+  const state = P.createState();
+  const child = { timestamp: at(1), isSidechain: true, agentId: "c1" };
+  P.parseLine(effortLine("high", text, { timestamp: at(50) }), state);
+  P.parseLine(effortLine("low", text, child), state);
+  assert.deepEqual(state.roleModels.effort, { parent: "high", planner: "low" });
+  assert.deepEqual(Object.keys(state.roleModels), ["own", "declared", "seen", "effort"]);
+  const next = P.createState();
+  P.parseLine(effortLine("low", text, { timestamp: at(1) }), next);
+  assert.deepEqual(next.roleModels.effort, { parent: "low" });
+});
+
+test("model time: model and effort keep separate times", () => {
+  const state = P.createState();
+  const feed = (model, min, effort) =>
+    P.parseLine(modelLine(model, at(min), effort ? { effort } : {}), state);
+  const seen = () => [state.roleModels.own.parent, state.roleModels.effort.parent];
+  feed(OPUS, 1, "low");
+  feed(SONNET, 10);
+  assert.deepEqual(seen(), [SONNET, "low"], "a line without an effort moves the model only");
+  feed(HAIKU, 0, "max");
+  assert.deepEqual(seen(), [SONNET, "low"], "an older line moves neither");
+  feed(HAIKU, 5, "high");
+  assert.deepEqual(seen(), [SONNET, "high"], "newer than the effort, older than the model");
+});
+
+test("model time: each role keeps its own newest, and a new state starts clean", () => {
+  const state = P.createState();
+  const child = { isSidechain: true, agentId: "c1" };
+  P.parseLine(modelLine(OPUS, at(50)), state);
+  P.parseLine(modelLine(SONNET, at(1), child), state);
+  assert.deepEqual(state.roleModels.own, { parent: OPUS, worker: SONNET });
+  const next = P.createState();
+  P.parseLine(modelLine(HAIKU, at(1)), next);
+  assert.deepEqual(next.roleModels.own, { parent: HAIKU });
+});

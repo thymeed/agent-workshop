@@ -1777,6 +1777,7 @@
       }
       if (body && body.efforts) {
         effortState.setLive(body.efforts);
+        effortState.setActed(body.acted);
         paintEffort();
       }
     }

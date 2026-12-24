@@ -1,6 +1,7 @@
 /**
  * The one owner of the effort shown on the five cards and the HUD chip. Two stores, live and
- * replay, each a slot -> word map plus the slot that acted last. Pure: no DOM. app.js feeds it
+ * replay, each a slot -> word map plus the slot that acted last. Live keeps the time of that
+ * act, because the catch-up does not apply rows in time order. Pure: no DOM. app.js feeds it
  * and paints what view() returns. Loaded before app.js and exposed as window.WorkshopEffort.
  */
 (function (global) {
@@ -32,7 +33,19 @@
     SLOTS.forEach(function (slot) {
       words[slot] = "";
     });
-    return { words: words, actor: null };
+    return { words: words, actor: null, actorAt: null };
+  }
+
+  /**
+   * Moves who acted, unless that would go back in time. `at` is ms, or null for an untimed row,
+   * which counts only until a timed one has; on a tie the later call wins. True when who changed.
+   */
+  function act(store, slot, at) {
+    if (store.actorAt !== null && (at === null || at < store.actorAt)) return false;
+    store.actorAt = at;
+    if (store.actor === slot) return false;
+    store.actor = slot;
+    return true;
   }
 
   /** profiles: the RoleProfiles object; read on every view() so apply() takes effect. */
@@ -68,11 +81,17 @@
       }
       if (ev.actor === "none") return changed;
       var actor = ev.actor === "parent" ? "opus" : cardRole;
-      if (store.actor !== actor) {
-        store.actor = actor;
-        changed = true;
-      }
-      return changed;
+      /* A replay follows applied order: its store never gets a time. */
+      var ms = store === live && ev.untimed !== true ? Date.parse(ev.iso) : NaN;
+      return act(store, actor, isNaN(ms) ? null : ms) || changed;
+    }
+
+    /** hello's `acted`: who acted last by the bridge's count. Always the Live store. */
+    function setActed(acted) {
+      if (!acted || typeof acted !== "object" || !isSlot(acted.slot)) return;
+      var at = acted.at;
+      if (at !== null && !(typeof at === "number" && isFinite(at))) return;
+      act(live, acted.slot, at);
     }
 
     function beginReplay() {
@@ -85,7 +104,10 @@
 
     function clearView() {
       if (replay) replay = emptyStore();
-      else live.actor = null;
+      else {
+        live.actor = null;
+        live.actorAt = null;
+      }
     }
 
     function clearLive() {
@@ -93,7 +115,9 @@
     }
 
     function noteActor(slot) {
-      if (isSlot(slot)) current().actor = slot;
+      if (!isSlot(slot)) return;
+      current().actor = slot;
+      current().actorAt = null;
     }
 
     function nameOf(slot) {
@@ -142,6 +166,7 @@
 
     return {
       setLive: setLive,
+      setActed: setActed,
       noteRow: noteRow,
       beginReplay: beginReplay,
       endReplay: endReplay,
