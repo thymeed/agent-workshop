@@ -10,6 +10,8 @@ const path = require("path");
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
+const { mkTmp, rmTmp, runCleanup } = require("../helpers/tmp");
+
 const ROOT = path.join(__dirname, "..", "..");
 
 // Walks up node_modules: @electron/asar 4 does not export its package.json.
@@ -32,14 +34,16 @@ const tempDir = packageDir("temp", packageDir("electron-winstaller", builderDir)
 const filelistDir = packageDir("filelist", packageDir("jake", packageDir("ejs", builderDir)));
 
 async function withTempDir(fn) {
-  const scratch = path.join(ROOT, ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const dir = fs.mkdtempSync(path.join(scratch, "deps-minimatch-"));
+  const dir = mkTmp("deps-minimatch-");
+  let result;
+  let cleanupErrors = [];
   try {
-    return await fn(dir);
+    result = await fn(dir);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
+  return result;
 }
 
 test("minimatch is a fixed 11.x for app-builder-lib and @electron/asar 4, 5.x for filelist", () => {

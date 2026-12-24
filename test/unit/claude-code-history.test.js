@@ -13,8 +13,9 @@ const { spawnSync } = require("child_process");
 const H = require("../../lib/claude-code-history");
 const L = require("../helpers/claude-lines");
 const { buildForbidden } = require("../helpers/privacy-patterns");
+const { mkTmp, rmTmp } = require("../helpers/tmp");
 
-const ROOT = path.join(__dirname, "..", "..", ".scratch", "history-test-" + process.pid);
+const ROOT = mkTmp("history-test-");
 const SALT = Buffer.alloc(16, 7);
 const NOW = Date.parse("2026-06-15T12:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -40,7 +41,7 @@ function plant(dir, name, text, mtimeMs) {
 }
 const tiny = () => L.userTurn("hello " + PROMPT) + "\n";
 
-test.after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+test.after(() => rmTmp(ROOT));
 
 test("list: newest first, opaque ids, times, subagent count", () => {
   const dir = projectDir();

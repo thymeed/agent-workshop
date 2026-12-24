@@ -14,7 +14,7 @@ const P = require("../../lib/claude-code-parse");
 const W = require("../../lib/claude-code-wire");
 const L = require("../helpers/claude-lines");
 const I = require("../../lib/claude-code-ingest");
-const { mkTmp, rmTmp } = require("../helpers/tmp");
+const { mkTmp, rmTmp, runCleanup } = require("../helpers/tmp");
 
 const SOURCE = path.resolve(__dirname, "..", "..", "dashboard", "bill-math.js");
 const sandbox = { window: {} };
@@ -171,8 +171,9 @@ test("15 instances: main + 12 lanes + other (3) sum exactly to the model row", (
   assert.equal(copy.lanes[13].count, 3);
 });
 
-test("lane numbering stays stable across a /clear in the same session", () => {
+test("lane numbering stays stable across a /clear in the same session", async () => {
   const dir = mkTmp("bill-lanes-");
+  let cleanupErrors = [];
   try {
     const sub = path.join(dir, "s1", "subagents");
     fs.mkdirSync(sub, { recursive: true });
@@ -224,6 +225,7 @@ test("lane numbering stays stable across a /clear in the same session", () => {
     );
     assertLanesSum(opus);
   } finally {
-    rmTmp(dir);
+    cleanupErrors = await runCleanup([() => rmTmp(dir)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });

@@ -7,7 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const { mkTmp, rmTmp } = require("../helpers/tmp");
+const { mkTmp, rmTmp, runCleanup } = require("../helpers/tmp");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -59,8 +59,9 @@ test("userData identity does not move", () => {
 test(
   "copy-exe writes agent-workshop.exe and removes both legacy root copies",
   { skip: process.platform !== "win32" },
-  (t) => {
+  async (t) => {
     const dir = mkTmp("copy-exe-");
+    let cleanupErrors = [];
     try {
       const at = (...p) => path.join(dir, ...p);
       const legacy = ["AgentWorkshop.exe", "CursorAgentsModelRouting-Portable.exe"];
@@ -90,7 +91,8 @@ test(
       assert.equal(console.warn.mock.callCount(), legacy.length);
       t.mock.restoreAll();
     } finally {
-      rmTmp(dir);
+      cleanupErrors = await runCleanup([() => rmTmp(dir)]);
     }
+    assert.deepEqual(cleanupErrors, []);
   }
 );

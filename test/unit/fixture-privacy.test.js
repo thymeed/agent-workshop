@@ -30,6 +30,7 @@ function loadWords() {
 }
 
 const { buildForbidden } = require("../helpers/privacy-patterns");
+const { mkTmp, rmTmp, runCleanup } = require("../helpers/tmp");
 
 const WORDS = loadWords();
 const FORBIDDEN = buildForbidden(WORDS);
@@ -275,13 +276,11 @@ test("the forbidden-pattern matcher itself catches what it should", () => {
   }
 });
 
-test("a failure message names file and line but never the matched word", () => {
+test("a failure message names file and line but never the matched word", async () => {
   const word = "zq-secret-owner";
   const re = buildForbidden([word]);
   // Inside the repo's gitignored .scratch, never the system temp folder.
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-msg-"));
+  const base = mkTmp("privacy-msg-");
   // Everything an assertion error can expose, as one string.
   const dump = (err) =>
     [err.message, String(err.actual), String(err.expected), String(err.generatedMessage)]
@@ -295,6 +294,7 @@ test("a failure message names file and line but never the matched word", () => {
     }
     return assert.fail("the real check did not throw, so the test would pass vacuously");
   };
+  let cleanupErrors = [];
   try {
     const mk = (name, files) => {
       const dir = path.join(base, name);
@@ -378,8 +378,9 @@ test("a failure message names file and line but never the matched word", () => {
     keys(clean, re);
     checkEpoch(clean, re);
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test("the content scan decodes JSON escapes and checks keys", () => {
@@ -474,10 +475,8 @@ test("no fixture line holds an epoch-millisecond number, even a cut-off one", ()
   checkEpoch(ROOT, FORBIDDEN);
 });
 
-test("redaction is case-insensitive in file names and content, in both directions", () => {
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-case-"));
+test("redaction is case-insensitive in file names and content, in both directions", async () => {
+  const base = mkTmp("privacy-case-");
   const dump = (err) =>
     [err.message, String(err.actual), String(err.expected), String(err.generatedMessage)]
       .concat(JSON.stringify(err), String(err.stack))
@@ -491,6 +490,7 @@ test("redaction is case-insensitive in file names and content, in both direction
     }
     return assert.fail("the real check did not throw, so the test would pass vacuously");
   };
+  let cleanupErrors = [];
   try {
     let n = 0;
     for (const [configured, planted] of [
@@ -526,8 +526,9 @@ test("redaction is case-insensitive in file names and content, in both direction
       }
     }
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 // Runs a copy of this file in a throwaway tree under .scratch, so its own relative
@@ -535,12 +536,11 @@ test("redaction is case-insensitive in file names and content, in both direction
 test(
   "the skip message appears with no words configured and is absent when a word is set",
   { skip: process.env.PRIVACY_SKIP_CHILD ? "this is the isolated copy: no recursion" : false },
-  () => {
+  async () => {
     const { spawnSync } = require("child_process");
     const repo = path.join(__dirname, "..", "..");
-    const scratch = path.join(repo, ".scratch");
-    fs.mkdirSync(scratch, { recursive: true });
-    const tree = fs.mkdtempSync(path.join(scratch, "privacy-skip-"));
+    const tree = mkTmp("privacy-skip-");
+    let cleanupErrors = [];
     try {
       const copy = (rel) => {
         fs.mkdirSync(path.dirname(path.join(tree, rel)), { recursive: true });
@@ -548,6 +548,7 @@ test(
       };
       copy("test/unit/fixture-privacy.test.js");
       copy("test/helpers/privacy-patterns.js");
+      copy("test/helpers/tmp.js");
       copy("test/fixtures/claude-code");
       copy("scripts/sanitize-claude-transcript.js");
       assert.ok(!fs.existsSync(path.join(tree, ".privacy-words")), "no words file in the copy");
@@ -587,8 +588,9 @@ test(
       assert.ok(line && !line.includes("# SKIP"), "word set: owner-words test ran");
       assert.ok(!set.out.includes("zq-secret-owner"), "word set: planted word not printed");
     } finally {
-      fs.rmSync(tree, { recursive: true, force: true });
+      cleanupErrors = await runCleanup([() => rmTmp(tree)]);
     }
+    assert.deepEqual(cleanupErrors, []);
   }
 );
 
@@ -734,11 +736,10 @@ test("each new pattern also trips the JSON content scan, even when escaped", () 
   }
 });
 
-test("a key literally named k_PLANTED is reported as an unknown key", () => {
+test("a key literally named k_PLANTED is reported as an unknown key", async () => {
   const { KNOWN_KEYS } = require("../../scripts/sanitize-claude-transcript.js");
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-kplanted-"));
+  const base = mkTmp("privacy-kplanted-");
+  let cleanupErrors = [];
   try {
     const put = (name, body) => {
       const dir = path.join(base, name);
@@ -763,8 +764,9 @@ test("a key literally named k_PLANTED is reported as an unknown key", () => {
     // a real hashed key passes
     checkKeys(put("good", '{"type":1}\n{"k_0123456789ab":1}\n'), FORBIDDEN, KNOWN_KEYS);
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 // ---- every string value is on the sanitizer's allowlist ------------------------------------
@@ -986,10 +988,9 @@ test("the earliest timestamp in each fixture is exactly the sanitizer's base", (
   assert.ok(checkEarliestTree(ROOT) >= 2);
 });
 
-test("the earliest-timestamp check flags a shifted base and passes the exact one", () => {
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-earliest-"));
+test("the earliest-timestamp check flags a shifted base and passes the exact one", async () => {
+  const base = mkTmp("privacy-earliest-");
+  let cleanupErrors = [];
   try {
     const put = (name, lines) => {
       const dir = path.join(base, name);
@@ -1014,14 +1015,14 @@ test("the earliest-timestamp check flags a shifted base and passes the exact one
     ]);
     assert.equal(checkEarliest(base), 1);
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("the allowlist check flags what the sanitizer would never write, and passes what it would", () => {
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-values-"));
+test("the allowlist check flags what the sanitizer would never write, and passes what it would", async () => {
+  const base = mkTmp("privacy-values-");
+  let cleanupErrors = [];
   try {
     const planted = "zq-planted-value";
     const put = (name, rel, body) => {
@@ -1156,8 +1157,9 @@ test("the allowlist check flags what the sanitizer would never write, and passes
       "cut-off line with a planted complete value"
     );
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 // ---- round 4: parse failures, file types, more path forms, key bounds -------------------------
@@ -1175,11 +1177,10 @@ function checkFileTypes(root) {
   assert.equal(bad.length, 0, "not a lowercase .jsonl/.json file (" + bad.length + "): " + bad);
 }
 
-test("every fixture file ends in lowercase .jsonl or .json", () => {
+test("every fixture file ends in lowercase .jsonl or .json", async () => {
   checkFileTypes(ROOT);
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-types-"));
+  const base = mkTmp("privacy-types-");
+  let cleanupErrors = [];
   try {
     let n = 0;
     const one = (name) => {
@@ -1197,8 +1198,9 @@ test("every fixture file ends in lowercase .jsonl or .json", () => {
     }
     for (const name of ["a.jsonl", "a.json", "agent-a1.meta.json"]) checkFileTypes(one(name));
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 // [label, strings that must be flagged, strings that must pass]; one case per pattern added in round 4.
@@ -1289,11 +1291,10 @@ test(
   }
 );
 
-test("a line that does not parse fails every JSON check; only a cut-off last line is tolerated", () => {
+test("a line that does not parse fails every JSON check; only a cut-off last line is tolerated", async () => {
   const { KNOWN_KEYS } = SAN;
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-parse-"));
+  const base = mkTmp("privacy-parse-");
+  let cleanupErrors = [];
   try {
     let n = 0;
     const tree = (rel, body) => {
@@ -1369,14 +1370,14 @@ test("a line that does not parse fails every JSON check; only a cut-off last lin
     const esc = uEscape("C:\\Users\\someone");
     assert.ok(findHit("c.jsonl", '{"ok":1}\n{"cwd":"' + esc + '","ty'), "tail escaped path");
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("the earliest-timestamp check covers every group folder, not just real", () => {
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-groups-"));
+test("the earliest-timestamp check covers every group folder, not just real", async () => {
+  const base = mkTmp("privacy-groups-");
+  let cleanupErrors = [];
   try {
     const put = (rel, ts) => {
       const file = path.join(base, rel);
@@ -1390,15 +1391,15 @@ test("the earliest-timestamp check covers every group folder, not just real", ()
     put("other/late/a.jsonl", "2026-01-01T00:00:00.000Z");
     assert.equal(checkEarliestTree(base), 2);
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
-test("hashed toolu_/msg_ keys carry 8 to 24 lowercase hex, no more and no less", () => {
+test("hashed toolu_/msg_ keys carry 8 to 24 lowercase hex, no more and no less", async () => {
   const { KNOWN_KEYS } = SAN;
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-idkeys-"));
+  const base = mkTmp("privacy-idkeys-");
+  let cleanupErrors = [];
   try {
     const hex = "0123456789abcdef0123456789abcdef";
     let n = 0;
@@ -1419,8 +1420,9 @@ test("hashed toolu_/msg_ keys carry 8 to 24 lowercase hex, no more and no less",
       }
     }
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test("a cut-off tail may hold only JSON-prefix structure", () => {
@@ -1496,11 +1498,10 @@ test("the tail shape check scans long runs in linear time", { timeout: 10000 }, 
   assert.ok(Date.now() - t1 < 2000, "open-string tail scan took too long");
 });
 
-test("a model-slug-shaped key must be a real family exactly", () => {
+test("a model-slug-shaped key must be a real family exactly", async () => {
   const { KNOWN_KEYS } = SAN;
-  const scratch = path.join(__dirname, "..", "..", ".scratch");
-  fs.mkdirSync(scratch, { recursive: true });
-  const base = fs.mkdtempSync(path.join(scratch, "privacy-slugs-"));
+  const base = mkTmp("privacy-slugs-");
+  let cleanupErrors = [];
   try {
     let n = 0;
     const put = (key) => {
@@ -1520,8 +1521,9 @@ test("a model-slug-shaped key must be a real family exactly", () => {
       );
     }
   } finally {
-    fs.rmSync(base, { recursive: true, force: true });
+    cleanupErrors = await runCleanup([() => rmTmp(base)]);
   }
+  assert.deepEqual(cleanupErrors, []);
 });
 
 test("a cut-off tail's keys must be allowed keys, whatever the spacing", () => {

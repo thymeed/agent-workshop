@@ -11,23 +11,26 @@ const nodePath = require("path");
 const crypto = require("crypto");
 const { test } = require("node:test");
 const S = require("../../lib/claude-code-sources.js");
+const { mkTmp, rmTmp, runCleanup } = require("../helpers/tmp");
 
-const BASE = nodePath.join(__dirname, "..", "..", ".scratch", "tmp");
 const FILE = "label-salt.bin";
 const OLD = Buffer.alloc(16, 5);
 const LABELS_UNSTABLE = { code: "labels-unstable", text: "Labels change after restart" };
 
 function scratch(fn) {
-  return (t) => {
-    nodeFs.mkdirSync(BASE, { recursive: true });
-    const root = nodeFs.mkdtempSync(nodePath.join(BASE, "salt-dir-"));
+  return async (t) => {
+    const root = mkTmp("salt-dir-");
     const dirs = { root, cfg: nodePath.join(root, "config"), log: nodePath.join(root, "log") };
     nodeFs.mkdirSync(dirs.log);
+    let result;
+    let cleanupErrors = [];
     try {
-      return fn(dirs, t);
+      result = await fn(dirs, t);
     } finally {
-      nodeFs.rmSync(root, { recursive: true, force: true });
+      cleanupErrors = await runCleanup([() => rmTmp(root)]);
     }
+    assert.deepEqual(cleanupErrors, []);
+    return result;
   };
 }
 const read = (dir, name = FILE) => nodeFs.readFileSync(nodePath.join(dir, name));
