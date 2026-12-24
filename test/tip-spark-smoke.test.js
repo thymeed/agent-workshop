@@ -107,10 +107,11 @@ async function runCase(browser, mode) {
     await page.waitForSelector("#demoBtn", { timeout: 5000 });
     const probe = page.evaluate(probeSpark, mode);
     await page.click("#demoBtn");
-    const result = await Promise.race([
-      probe,
-      new Promise((resolve) => setTimeout(() => resolve({ error: "no spark within 20 s" }), 20000))
-    ]);
+    let timer;
+    const noSpark = new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ error: "no spark within 20 s" }), 20000);
+    });
+    const result = await Promise.race([probe, noSpark]).finally(() => clearTimeout(timer));
     if (result.error) errors.push(mode + ": " + result.error);
     else {
       if (mode === "motion" && result.popAnimations !== 1) {
