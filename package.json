@@ -33,7 +33,7 @@
     "checksums": "node scripts/checksums.js",
     "test": "node scripts/run-smoke.js && npm run test:unit",
     "test:unit": "node --test \"test/unit/*.test.js\"",
-    "ci": "npm run lint && npm run typecheck && npm run format:check && npm test && npm run build:check",
+    "ci": "node scripts/run-checks.js && npm test && npm run build:check",
     "prepare": "node scripts/patch-node-gyp-tar.js"
   },
   "devDependencies": {
